@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#172554">
+  <title>Испытание водосчётчиков</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <h1>Испытание водосчётчиков</h1>
+    <p>Автоматизированная система контроля погрешности</p>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>Испытание</h2>
+
+      <label for="executor">Исполнитель</label>
+      <input id="executor" type="text" placeholder="Введите имя исполнителя">
+
+      <div class="section-divider"></div>
+
+      <h3>Эталонный прибор</h3>
+      <div id="referenceStatus" class="status">Ожидает сканирования</div>
+      <button id="scanReference" class="button">Сканировать эталон</button>
+      <p>Начальное показание: <strong id="referenceStart">—</strong></p>
+      <p>Конечное показание: <strong id="referenceEnd">—</strong></p>
+
+      <div class="section-divider"></div>
+
+      <h3>Испытуемые приборы</h3>
+      <div id="metersList"></div>
+      <button id="addMeter" class="button secondary">Добавить прибор</button>
+
+      <div class="section-divider"></div>
+
+      <h3>Камера</h3>
+      <video id="camera" autoplay playsinline muted></video>
+      <p id="cameraStatus">Камера не запущена</p>
+      <button id="startCamera" class="button">Включить камеру</button>
+      <button id="stopCamera" class="button secondary">Выключить камеру</button>
+
+      <div class="section-divider"></div>
+
+      <button id="finishTest" class="button primary">Завершить испытание</button>
+    </section>
+
+    <section class="card">
+      <h2>Результаты</h2>
+      <div id="results">
+        <p>Результаты появятся после завершения испытания.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Water Meter Testing System</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
