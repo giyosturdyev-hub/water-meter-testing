@@ -1,0 +1,378 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LCD — лаборатория распознавания</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px;
+    background: #f1f3f5;
+    color: #20252b;
+    font-family: Arial, sans-serif;
+  }
+  .container {
+    max-width: 850px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  p { line-height: 1.45; }
+  .panel {
+    background: white;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 16px;
+    box-shadow: 0 2px 8px #00000012;
+  }
+  button, select {
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid #bbb;
+    font-size: 16px;
+    background: white;
+  }
+  button {
+    background: #1769aa;
+    color: white;
+    border: 0;
+    cursor: pointer;
+    margin: 5px 5px 5px 0;
+  }
+  button.secondary { background: #59636e; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  select { width: 100%; margin: 8px 0; }
+  .video-wrap {
+    position: relative;
+    width: 100%;
+    background: #111;
+    border-radius: 8px;
+    overflow: hidden;
+    min-height: 180px;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .hint { color: #626b75; font-size: 14px; }
+  #status { font-weight: bold; margin-top: 10px; }
+  #captured {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-top: 12px;
+    border: 1px solid #ccc;
+    background: #eee;
+  }
+  .coordinates {
+    font-family: monospace;
+    overflow-wrap: anywhere;
+    background: #f3f5f7;
+    padding: 10px;
+    border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Лаборатория LCD</h1>
+  <p>Тест камеры и выделения области дисплея водосчётчика.</p>
+
+  <section class="panel">
+    <strong>1. Выбор камеры</strong>
+    <select id="cameraSelect">
+      <option value="">Автоматический выбор камеры</option>
+    </select>
+    <button id="startBtn">Включить камеру</button>
+    <button id="stopBtn" class="secondary" disabled>Выключить</button>
+    <div id="status">Камера не запущена.</div>
+    <p class="hint">
+      При первом запуске браузер попросит разрешение на использование камеры.
+    </p>
+  </section>
+
+  <section class="panel">
+    <strong>2. Изображение с камеры</strong>
+    <p class="hint">
+      Наведи камеру на индикатор. Можешь перетащить пальцем или мышью
+      прямоугольник, чтобы выделить область LCD.
+    </p>
+    <div class="video-wrap" id="videoWrap">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <p class="hint">Зелёная рамка — область, которую будем анализировать.</p>
+    <div class="coordinates" id="coordinates">
+      Область пока не определена.
+    </div>
+    <button id="resetBtn" class="secondary">Сбросить область</button>
+    <button id="captureBtn" disabled>Сохранить кадр LCD для проверки</button>
+  </section>
+
+  <section class="panel">
+    <strong>3. Выделенный фрагмент</strong>
+    <p class="hint">
+      Здесь появится вырезанная область индикатора в исходном разрешении камеры.
+    </p>
+    <canvas id="captured"></canvas>
+    <div id="captureInfo" class="hint"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const ctx = overlay.getContext('2d');
+  const cameraSelect = document.getElementById('cameraSelect');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const captureBtn = document.getElementById('captureBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const status = document.getElementById('status');
+  const coordinates = document.getElementById('coordinates');
+  const captured = document.getElementById('captured');
+  const captureInfo = document.getElementById('captureInfo');
+
+  let stream = null;
+  let dragging = false;
+  let startPoint = null;
+
+  // Координаты области задаются в долях ширины и высоты кадра.
+  let roi = { x: 0.15, y: 0.25, w: 0.70, h: 0.50 };
+
+  function setStatus(message) {
+    status.textContent = message;
+  }
+
+  function resizeOverlay() {
+    const width = video.clientWidth;
+    const height = video.clientHeight;
+    if (!width || !height) return;
+
+    overlay.width = width;
+    overlay.height = height;
+    drawOverlay();
+  }
+
+  function drawOverlay() {
+    const w = overlay.width;
+    const h = overlay.height;
+    if (!w || !h) return;
+
+    ctx.clearRect(0, 0, w, h);
+
+    const x = roi.x * w;
+    const y = roi.y * h;
+    const rw = roi.w * w;
+    const rh = roi.h * h;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.clearRect(x, y, rw, rh);
+
+    ctx.strokeStyle = '#00ff75';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, rw, rh);
+
+    ctx.fillStyle = '#00ff75';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText('LCD', x + 5, Math.max(18, y - 7));
+  }
+
+  function updateCoordinates() {
+    coordinates.textContent =
+      `X: ${(roi.x * 100).toFixed(1)}% | ` +
+      `Y: ${(roi.y * 100).toFixed(1)}% | ` +
+      `Ширина: ${(roi.w * 100).toFixed(1)}% | ` +
+      `Высота: ${(roi.h * 100).toFixed(1)}%`;
+  }
+
+  function pointerPosition(event) {
+    const rect = overlay.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+    };
+  }
+
+  overlay.addEventListener('pointerdown', event => {
+    if (!stream) return;
+    dragging = true;
+    startPoint = pointerPosition(event);
+    roi = { x: startPoint.x, y: startPoint.y, w: 0, h: 0 };
+    overlay.setPointerCapture(event.pointerId);
+    drawOverlay();
+  });
+
+  overlay.addEventListener('pointermove', event => {
+    if (!dragging || !startPoint) return;
+
+    const point = pointerPosition(event);
+    roi = {
+      x: Math.min(startPoint.x, point.x),
+      y: Math.min(startPoint.y, point.y),
+      w: Math.abs(point.x - startPoint.x),
+      h: Math.abs(point.y - startPoint.y)
+    };
+    drawOverlay();
+    updateCoordinates();
+  });
+
+  function finishSelection() {
+    if (!dragging) return;
+    dragging = false;
+
+    // Не допускаем случайно выбранную точку вместо области.
+    if (roi.w < 0.02 || roi.h < 0.02) {
+      roi = { x: 0.15, y: 0.25, w: 0.70, h: 0.50 };
+    }
+    drawOverlay();
+    updateCoordinates();
+  }
+
+  overlay.addEventListener('pointerup', finishSelection);
+  overlay.addEventListener('pointercancel', finishSelection);
+
+  async function loadCameras() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(device => device.kind === 'videoinput');
+      const selected = cameraSelect.value;
+
+      cameraSelect.innerHTML =
+        '<option value="">Автоматический выбор камеры</option>';
+
+      cameras.forEach((camera, index) => {
+        const option = document.createElement('option');
+        option.value = camera.deviceId;
+        option.textContent = camera.label || `Камера ${index + 1}`;
+        cameraSelect.appendChild(option);
+      });
+
+      if (selected) cameraSelect.value = selected;
+    } catch (error) {
+      console.warn('Не удалось получить список камер:', error);
+    }
+  }
+
+  async function startCamera() {
+    stopCamera();
+
+    try {
+      const selectedCamera = cameraSelect.value;
+      const videoConstraints = selectedCamera
+        ? {
+            deviceId: { exact: selectedCamera },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          }
+        : {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          };
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: videoConstraints
+      });
+
+      video.srcObject = stream;
+      await video.play();
+
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      captureBtn.disabled = false;
+
+      setStatus(
+        `Камера работает. Разрешение: ${video.videoWidth} × ${video.videoHeight}`
+      );
+
+      resizeOverlay();
+      await loadCameras();
+    } catch (error) {
+      stream = null;
+      setStatus(`Не удалось включить камеру: ${error.message}`);
+      console.error(error);
+    }
+  }
+
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      stream = null;
+    }
+
+    video.srcObject = null;
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    captureBtn.disabled = true;
+    setStatus('Камера выключена.');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+  }
+
+  function captureFrame() {
+    if (!stream || !video.videoWidth) return;
+
+    const sourceW = video.videoWidth;
+    const sourceH = video.videoHeight;
+
+    const sx = Math.round(roi.x * sourceW);
+    const sy = Math.round(roi.y * sourceH);
+    const sw = Math.round(roi.w * sourceW);
+    const sh = Math.round(roi.h * sourceH);
+
+    if (sw < 2 || sh < 2) {
+      captureInfo.textContent = 'Сначала выдели область LCD.';
+      return;
+    }
+
+    captured.width = sw;
+    captured.height = sh;
+
+    const captureCtx = captured.getContext('2d');
+    captureCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    captureInfo.textContent =
+      `Фрагмент получен: ${sw} × ${sh} пикселей. ` +
+      `Исходный кадр: ${sourceW} × ${sourceH}.`;
+  }
+
+  startBtn.addEventListener('click', startCamera);
+  stopBtn.addEventListener('click', stopCamera);
+  captureBtn.addEventListener('click', captureFrame);
+
+  resetBtn.addEventListener('click', () => {
+    roi = { x: 0.15, y: 0.25, w: 0.70, h: 0.50 };
+    drawOverlay();
+    updateCoordinates();
+  });
+
+  video.addEventListener('loadedmetadata', resizeOverlay);
+  window.addEventListener('resize', resizeOverlay);
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setStatus('Этот браузер не поддерживает доступ к камере.');
+  }
+
+  updateCoordinates();
+})();
+</script>
+</body>
+</html>
