@@ -37,6 +37,7 @@ async function loadInitialData() {
     }
 
     console.log("Настройки загружены:", initialData);
+
   } catch (error) {
     console.error(error);
     alert("Не удалось связаться с сервером. Проверь подключение и адрес API.");
@@ -58,7 +59,6 @@ function addMeter() {
   const item = document.createElement("div");
 
   item.className = "meter-item";
-  item.dataset.number = number;
 
   item.innerHTML = `
     <h4>Прибор №${number}</h4>
@@ -144,8 +144,6 @@ async function startCamera() {
 
     cameraTrack = cameraStream.getVideoTracks()[0];
 
-    // Пытаемся включить непрерывную автофокусировку,
-    // если браузер и камера поддерживают этот режим.
     try {
       const capabilities = cameraTrack.getCapabilities
         ? cameraTrack.getCapabilities()
@@ -165,17 +163,15 @@ async function startCamera() {
       } else {
         console.log("Управление автофокусом недоступно через браузер.");
       }
+
     } catch (focusError) {
       console.warn("Не удалось настроить автофокус:", focusError);
     }
 
-    const description = getCameraDescription(cameraTrack);
-
-    updateCameraStatus("Камера включена. " + description);
+    updateCameraStatus("Камера включена. " + getCameraDescription(cameraTrack));
 
     console.log("Параметры видеопотока:", cameraTrack.getSettings());
 
-    // Сохраняем сведения о камере для диагностики.
     cameraTrack.addEventListener("ended", () => {
       updateCameraStatus("Камера отключена.");
       cameraStream = null;
@@ -211,9 +207,13 @@ function stopCamera() {
 // ---------- ПРОВЕРКА ПОКАЗАНИЙ ----------
 
 function validateNumber(value, label) {
-  const number = Number(value);
+  if (value === "" || value === null || value === undefined) {
+    throw new Error(`Не заполнено поле: ${label}`);
+  }
 
-  if (value === "" || !Number.isFinite(number) || number < 0) {
+  const number = Number(String(value).replace(",", "."));
+
+  if (!Number.isFinite(number) || number < 0) {
     throw new Error(`Проверь поле: ${label}`);
   }
 
@@ -223,6 +223,8 @@ function validateNumber(value, label) {
 // ---------- СОХРАНЕНИЕ ИСПЫТАНИЯ ----------
 
 async function finishTest() {
+  const button = $("finishTest");
+
   try {
     const executor = $("executor").value.trim();
 
@@ -230,17 +232,14 @@ async function finishTest() {
       throw new Error("Укажи имя исполнителя.");
     }
 
+    // Показания эталона читаем из полей ввода через value.
     const referenceStart = validateNumber(
-      $("referenceStart").textContent === "—"
-        ? ""
-        : $("referenceStart").textContent,
+      $("referenceStart").value,
       "Начальное показание эталона"
     );
 
     const referenceEnd = validateNumber(
-      $("referenceEnd").textContent === "—"
-        ? ""
-        : $("referenceEnd").textContent,
+      $("referenceEnd").value,
       "Конечное показание эталона"
     );
 
@@ -254,16 +253,25 @@ async function finishTest() {
 
     document.querySelectorAll(".meter-item").forEach(item => {
       const serial = item.querySelector(".serial").value.trim();
+      const startValue = item.querySelector(".meter-start").value;
+      const endValue = item.querySelector(".meter-end").value;
 
-      if (!serial) return;
+      // Полностью пустая карточка пропускается.
+      if (!serial && !startValue && !endValue) {
+        return;
+      }
+
+      if (!serial) {
+        throw new Error("Укажи серийный номер каждого заполненного прибора.");
+      }
 
       const start = validateNumber(
-        item.querySelector(".meter-start").value,
+        startValue,
         `Начальное показание ${serial}`
       );
 
       const end = validateNumber(
-        item.querySelector(".meter-end").value,
+        endValue,
         `Конечное показание ${serial}`
       );
 
@@ -288,8 +296,8 @@ async function finishTest() {
       return;
     }
 
-    $("finishTest").disabled = true;
-    $("finishTest").textContent = "Сохранение...";
+    button.disabled = true;
+    button.textContent = "Сохранение...";
 
     const result = await apiRequest("saveTest", {
       executor,
@@ -303,13 +311,15 @@ async function finishTest() {
     }
 
     showResults(result);
+
     alert("Испытание успешно сохранено!");
 
   } catch (error) {
     alert(error.message);
+
   } finally {
-    $("finishTest").disabled = false;
-    $("finishTest").textContent = "Завершить испытание";
+    button.disabled = false;
+    button.textContent = "Завершить испытание";
   }
 }
 
@@ -324,10 +334,16 @@ function showResults(result) {
   results.forEach(item => {
     const row = document.createElement("div");
 
+    // Используем реальные статусы, которые возвращает Code.gs.
     let statusClass = "fail";
 
-    if (item.status === "Годен") statusClass = "pass";
-    if (item.status === "Повторить") statusClass = "repeat";
+    if (item.status === "Зелёный") {
+      statusClass = "pass";
+    } else if (item.status === "Жёлтый") {
+      statusClass = "repeat";
+    } else if (item.status === "Красный") {
+      statusClass = "fail";
+    }
 
     row.className = `result-row ${statusClass}`;
 
@@ -335,10 +351,11 @@ function showResults(result) {
     title.textContent = item.serial;
 
     const details = document.createElement("p");
+
     details.textContent =
       `Объём: ${item.volume} м³ | ` +
-      `Отклонение: ${item.deviation} л | ` +
-      `Погрешность: ${item.error}% | ` +
+      `Отклонение: ${item.deviationLiters} л | ` +
+      `Погрешность: ${item.errorPercent}% | ` +
       `Оценка: ${item.status}`;
 
     row.append(title, details);
