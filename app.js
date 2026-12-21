@@ -4,10 +4,13 @@ const API_URL = "https://script.google.com/macros/s/AKfycbxo_P_Ty7bVbcdPvnfcksw0
 const MAX_METERS = 6;
 
 let cameraStream = null;
+let cameraTrack = null;
 let initialData = null;
 let meterCount = 0;
 
 const $ = id => document.getElementById(id);
+
+// ---------- СВЯЗЬ С СЕРВЕРОМ ----------
 
 async function apiRequest(action, payload = {}) {
   const response = await fetch(API_URL, {
@@ -40,6 +43,8 @@ async function loadInitialData() {
   }
 }
 
+// ---------- ИСПЫТУЕМЫЕ ПРИБОРЫ ----------
+
 function addMeter() {
   if (meterCount >= MAX_METERS) {
     alert("Можно добавить не более 6 испытуемых приборов.");
@@ -50,8 +55,8 @@ function addMeter() {
 
   const number = meterCount;
   const container = $("metersList");
-
   const item = document.createElement("div");
+
   item.className = "meter-item";
   item.dataset.number = number;
 
@@ -86,9 +91,25 @@ function addMeter() {
 
 function updateMeterNumbers() {
   document.querySelectorAll(".meter-item").forEach((item, index) => {
-    item.querySelector("h4").textContent =
-      `Прибор №${index + 1}`;
+    item.querySelector("h4").textContent = `Прибор №${index + 1}`;
   });
+}
+
+// ---------- КАМЕРА ----------
+
+function updateCameraStatus(message) {
+  $("cameraStatus").textContent = message;
+}
+
+function getCameraDescription(track) {
+  const settings = track.getSettings();
+
+  const width = settings.width || "?";
+  const height = settings.height || "?";
+  const fps = settings.frameRate || "?";
+  const focus = settings.focusMode || "не сообщается";
+
+  return `Камера: ${width}×${height}, ${fps} кадр/с. Фокус: ${focus}`;
 }
 
 async function startCamera() {
@@ -97,20 +118,81 @@ async function startCamera() {
     return;
   }
 
+  if (cameraStream) {
+    stopCamera();
+  }
+
+  updateCameraStatus("Запрашиваем камеру...");
+
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
+    const constraints = {
+      audio: false,
       video: {
-        facingMode: { ideal: "environment" }
-      },
-      audio: false
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30, max: 30 }
+      }
+    };
+
+    cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+    const video = $("camera");
+    video.srcObject = cameraStream;
+
+    await video.play();
+
+    cameraTrack = cameraStream.getVideoTracks()[0];
+
+    // Пытаемся включить непрерывную автофокусировку,
+    // если браузер и камера поддерживают этот режим.
+    try {
+      const capabilities = cameraTrack.getCapabilities
+        ? cameraTrack.getCapabilities()
+        : {};
+
+      console.log("Возможности камеры:", capabilities);
+
+      if (
+        capabilities.focusMode &&
+        capabilities.focusMode.includes("continuous")
+      ) {
+        await cameraTrack.applyConstraints({
+          advanced: [{ focusMode: "continuous" }]
+        });
+
+        console.log("Непрерывный автофокус включён.");
+      } else {
+        console.log("Управление автофокусом недоступно через браузер.");
+      }
+    } catch (focusError) {
+      console.warn("Не удалось настроить автофокус:", focusError);
+    }
+
+    const description = getCameraDescription(cameraTrack);
+
+    updateCameraStatus("Камера включена. " + description);
+
+    console.log("Параметры видеопотока:", cameraTrack.getSettings());
+
+    // Сохраняем сведения о камере для диагностики.
+    cameraTrack.addEventListener("ended", () => {
+      updateCameraStatus("Камера отключена.");
+      cameraStream = null;
+      cameraTrack = null;
     });
 
-    $("camera").srcObject = cameraStream;
-    $("cameraStatus").textContent = "Камера включена";
   } catch (error) {
-    console.error(error);
-    $("cameraStatus").textContent = "Не удалось включить камеру";
-    alert("Не удалось получить доступ к камере. Проверь разрешения браузера.");
+    console.error("Ошибка камеры:", error);
+
+    updateCameraStatus("Не удалось включить камеру.");
+
+    alert(
+      "Ошибка камеры: " + error.message +
+      "\nПроверь разрешения Safari и доступность камеры."
+    );
+
+    stopCamera();
   }
 }
 
@@ -120,9 +202,13 @@ function stopCamera() {
     cameraStream = null;
   }
 
+  cameraTrack = null;
+
   $("camera").srcObject = null;
-  $("cameraStatus").textContent = "Камера выключена";
+  updateCameraStatus("Камера выключена.");
 }
+
+// ---------- ПРОВЕРКА ПОКАЗАНИЙ ----------
 
 function validateNumber(value, label) {
   const number = Number(value);
@@ -133,6 +219,8 @@ function validateNumber(value, label) {
 
   return number;
 }
+
+// ---------- СОХРАНЕНИЕ ИСПЫТАНИЯ ----------
 
 async function finishTest() {
   try {
@@ -157,7 +245,9 @@ async function finishTest() {
     );
 
     if (referenceEnd <= referenceStart) {
-      throw new Error("Конечное показание эталона должно быть больше начального.");
+      throw new Error(
+        "Конечное показание эталона должно быть больше начального."
+      );
     }
 
     const meters = [];
@@ -165,9 +255,7 @@ async function finishTest() {
     document.querySelectorAll(".meter-item").forEach(item => {
       const serial = item.querySelector(".serial").value.trim();
 
-      if (!serial) {
-        return;
-      }
+      if (!serial) return;
 
       const start = validateNumber(
         item.querySelector(".meter-start").value,
@@ -180,14 +268,12 @@ async function finishTest() {
       );
 
       if (end < start) {
-        throw new Error(`Конечное показание прибора ${serial} меньше начального.`);
+        throw new Error(
+          `Конечное показание прибора ${serial} меньше начального.`
+        );
       }
 
-      meters.push({
-        serial,
-        start,
-        end
-      });
+      meters.push({ serial, start, end });
     });
 
     if (meters.length === 0) {
@@ -198,11 +284,9 @@ async function finishTest() {
       throw new Error("Допускается не более 6 приборов.");
     }
 
-    const confirmed = confirm(
-      `Сохранить испытание для ${meters.length} прибор(ов)?`
-    );
-
-    if (!confirmed) return;
+    if (!confirm(`Сохранить испытание для ${meters.length} прибор(ов)?`)) {
+      return;
+    }
 
     $("finishTest").disabled = true;
     $("finishTest").textContent = "Сохранение...";
@@ -219,7 +303,6 @@ async function finishTest() {
     }
 
     showResults(result);
-
     alert("Испытание успешно сохранено!");
 
   } catch (error) {
@@ -229,6 +312,8 @@ async function finishTest() {
     $("finishTest").textContent = "Завершить испытание";
   }
 }
+
+// ---------- ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ----------
 
 function showResults(result) {
   const container = $("results");
@@ -261,6 +346,8 @@ function showResults(result) {
   });
 }
 
+// ---------- КНОПКИ ----------
+
 $("addMeter").addEventListener("click", addMeter);
 $("startCamera").addEventListener("click", startCamera);
 $("stopCamera").addEventListener("click", stopCamera);
@@ -269,6 +356,8 @@ $("finishTest").addEventListener("click", finishTest);
 $("scanReference").addEventListener("click", () => {
   alert("Автоматическое распознавание эталона подключим следующим этапом.");
 });
+
+// ---------- ЗАПУСК ----------
 
 addMeter();
 loadInitialData();
