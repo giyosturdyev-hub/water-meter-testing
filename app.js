@@ -8,6 +8,12 @@ let cameraTrack = null;
 let initialData = null;
 let meterCount = 0;
 
+let qrDetector = null;
+let qrDetectionRunning = false;
+let qrAnimationId = null;
+let lastQrScanTime = 0;
+let jsQrLoaded = false;
+
 const $ = id => document.getElementById(id);
 
 // ---------- СВЯЗЬ С СЕРВЕРОМ ----------
@@ -95,6 +101,269 @@ function updateMeterNumbers() {
   });
 }
 
+// ---------- QR: ПОДГОТОВКА ----------
+
+function createQrOverlay() {
+  const stage = document.querySelector(".camera-stage");
+
+  if (!stage) return;
+
+  if (!$("qrDetectionFrame")) {
+    const border = document.createElement("div");
+    border.id = "qrDetectionFrame";
+
+    Object.assign(border.style, {
+      position: "absolute",
+      display: "none",
+      border: "3px solid #22c55e",
+      borderRadius: "6px",
+      pointerEvents: "none",
+      zIndex: "10",
+      boxSizing: "border-box"
+    });
+
+    stage.appendChild(border);
+  }
+
+  if (!$("qrStatus")) {
+    const status = document.createElement("p");
+    status.id = "qrStatus";
+    status.textContent = "Ожидание камеры";
+
+    status.style.cssText =
+      "font-size:14px;color:#475569;margin-top:8px;";
+
+    $("cameraStatus").insertAdjacentElement("afterend", status);
+  }
+}
+
+function updateQrStatus(message) {
+  createQrOverlay();
+
+  if ($("qrStatus")) {
+    $("qrStatus").textContent = message;
+  }
+}
+
+// ---------- ЗАГРУЗКА QR-РАСПОЗНАВАТЕЛЯ ----------
+
+function loadJsQR() {
+  return new Promise((resolve, reject) => {
+    if (window.jsQR) {
+      jsQrLoaded = true;
+      resolve();
+      return;
+    }
+
+    const script = document.createElement("script");
+
+    script.src =
+      "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+
+    script.onload = () => {
+      if (window.jsQR) {
+        jsQrLoaded = true;
+        resolve();
+      } else {
+        reject(new Error("Библиотека jsQR не загрузилась."));
+      }
+    };
+
+    script.onerror = () => {
+      reject(new Error("Не удалось загрузить библиотеку jsQR."));
+    };
+
+    document.head.appendChild(script);
+  });
+}
+
+async function prepareQrDetector() {
+  if ("BarcodeDetector" in window) {
+    try {
+      qrDetector = new BarcodeDetector({
+        formats: ["qr_code"]
+      });
+
+      console.log("Используем встроенный BarcodeDetector.");
+      return;
+    } catch (error) {
+      console.warn("BarcodeDetector недоступен:", error);
+    }
+  }
+
+  await loadJsQR();
+
+  console.log("Используем библиотеку jsQR.");
+}
+
+// ---------- QR: ОТОБРАЖЕНИЕ РАМКИ ----------
+
+function showQrFrame(x, y, width, height) {
+  const video = $("camera");
+  const frame = $("qrDetectionFrame");
+
+  if (!video || !frame || !video.videoWidth) return;
+
+  const videoWidth = video.videoWidth;
+  const videoHeight = video.videoHeight;
+
+  const scaleX = video.clientWidth / videoWidth;
+  const scaleY = video.clientHeight / videoHeight;
+
+  frame.style.left = (x * scaleX) + "px";
+  frame.style.top = (y * scaleY) + "px";
+  frame.style.width = (width * scaleX) + "px";
+  frame.style.height = (height * scaleY) + "px";
+  frame.style.display = "block";
+}
+
+function hideQrFrame() {
+  const frame = $("qrDetectionFrame");
+
+  if (frame) {
+    frame.style.display = "none";
+  }
+}
+
+// ---------- QR: АНАЛИЗ КАДРА ----------
+
+async function detectQrInFrame(video) {
+  if (qrDetector) {
+    const codes = await qrDetector.detect(video);
+
+    if (!codes.length) return null;
+
+    const box = codes[0].boundingBox;
+
+    return {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      data: codes[0].rawValue
+    };
+  }
+
+  if (!window.jsQR) return null;
+
+  const maxWidth = 960;
+  const ratio = Math.min(1, maxWidth / video.videoWidth);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(video.videoWidth * ratio);
+  canvas.height = Math.round(video.videoHeight * ratio);
+
+  const context = canvas.getContext("2d", {
+    willReadFrequently: true
+  });
+
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  const imageData = context.getImageData(
+    0, 0, canvas.width, canvas.height
+  );
+
+  const code = window.jsQR(
+    imageData.data,
+    imageData.width,
+    imageData.height,
+    { inversionAttempts: "attemptBoth" }
+  );
+
+  if (!code) return null;
+
+  const points = [
+    code.location.topLeft,
+    code.location.topRight,
+    code.location.bottomRight,
+    code.location.bottomLeft
+  ];
+
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const right = Math.max(...xs);
+  const bottom = Math.max(...ys);
+
+  return {
+    x: x / ratio,
+    y: y / ratio,
+    width: (right - x) / ratio,
+    height: (bottom - y) / ratio,
+    data: code.data
+  };
+}
+
+// ---------- QR: НЕПРЕРЫВНОЕ ОБНАРУЖЕНИЕ ----------
+
+function startQrDetection() {
+  qrDetectionRunning = true;
+  lastQrScanTime = 0;
+
+  $("recognitionFrame").style.display = "none";
+
+  updateQrStatus("Ищем QR-код...");
+
+  async function scanFrame(timestamp) {
+    if (!qrDetectionRunning) return;
+
+    qrAnimationId = requestAnimationFrame(scanFrame);
+
+    if (timestamp - lastQrScanTime < 200) return;
+
+    lastQrScanTime = timestamp;
+
+    const video = $("camera");
+
+    if (!video || video.readyState < 2 || !video.videoWidth) {
+      return;
+    }
+
+    try {
+      const qr = await detectQrInFrame(video);
+
+      if (!qr) {
+        hideQrFrame();
+        updateQrStatus("QR-код не найден. Ищем...");
+        return;
+      }
+
+      showQrFrame(qr.x, qr.y, qr.width, qr.height);
+
+      updateQrStatus(
+        "QR-код найден! Данные: " + qr.data
+      );
+
+      console.log("Обнаружен QR-код:", qr);
+
+    } catch (error) {
+      console.error("Ошибка распознавания QR:", error);
+      updateQrStatus("Ошибка анализа изображения.");
+    }
+  }
+
+  qrAnimationId = requestAnimationFrame(scanFrame);
+}
+
+function stopQrDetection() {
+  qrDetectionRunning = false;
+
+  if (qrAnimationId !== null) {
+    cancelAnimationFrame(qrAnimationId);
+    qrAnimationId = null;
+  }
+
+  hideQrFrame();
+
+  if ($("recognitionFrame")) {
+    $("recognitionFrame").style.display = "block";
+  }
+
+  updateQrStatus("Поиск QR-кода остановлен.");
+}
+
 // ---------- КАМЕРА ----------
 
 function updateCameraStatus(message) {
@@ -160,8 +429,6 @@ async function startCamera() {
         });
 
         console.log("Непрерывный автофокус включён.");
-      } else {
-        console.log("Управление автофокусом недоступно через браузер.");
       }
 
     } catch (focusError) {
@@ -172,20 +439,31 @@ async function startCamera() {
 
     console.log("Параметры видеопотока:", cameraTrack.getSettings());
 
+    createQrOverlay();
+
+    updateQrStatus("Подготавливаем распознавание QR...");
+
+    await prepareQrDetector();
+
+    if (!cameraStream) return;
+
+    startQrDetection();
+
     cameraTrack.addEventListener("ended", () => {
+      stopQrDetection();
       updateCameraStatus("Камера отключена.");
       cameraStream = null;
       cameraTrack = null;
     });
 
   } catch (error) {
-    console.error("Ошибка камеры:", error);
+    console.error("Ошибка камеры или QR:", error);
 
-    updateCameraStatus("Не удалось включить камеру.");
+    updateCameraStatus("Не удалось запустить камеру или распознавание QR.");
 
     alert(
-      "Ошибка камеры: " + error.message +
-      "\nПроверь разрешения Safari и доступность камеры."
+      "Ошибка: " + error.message +
+      "\nПроверь разрешения Safari и подключение к интернету."
     );
 
     stopCamera();
@@ -193,6 +471,8 @@ async function startCamera() {
 }
 
 function stopCamera() {
+  stopQrDetection();
+
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
@@ -232,7 +512,6 @@ async function finishTest() {
       throw new Error("Укажи имя исполнителя.");
     }
 
-    // Показания эталона читаем из полей ввода через value.
     const referenceStart = validateNumber(
       $("referenceStart").value,
       "Начальное показание эталона"
@@ -256,10 +535,7 @@ async function finishTest() {
       const startValue = item.querySelector(".meter-start").value;
       const endValue = item.querySelector(".meter-end").value;
 
-      // Полностью пустая карточка пропускается.
-      if (!serial && !startValue && !endValue) {
-        return;
-      }
+      if (!serial && !startValue && !endValue) return;
 
       if (!serial) {
         throw new Error("Укажи серийный номер каждого заполненного прибора.");
@@ -334,15 +610,12 @@ function showResults(result) {
   results.forEach(item => {
     const row = document.createElement("div");
 
-    // Используем реальные статусы, которые возвращает Code.gs.
     let statusClass = "fail";
 
     if (item.status === "Зелёный") {
       statusClass = "pass";
     } else if (item.status === "Жёлтый") {
       statusClass = "repeat";
-    } else if (item.status === "Красный") {
-      statusClass = "fail";
     }
 
     row.className = `result-row ${statusClass}`;
