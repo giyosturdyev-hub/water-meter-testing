@@ -3,19 +3,56 @@ const API_URL = "https://script.google.com/macros/s/AKfycbxo_P_Ty7bVbcdPvnfcksw0
 const MAX_METERS = 6;
 
 let cameraStream = null;
-let cameraTrack = null;
-let initialData = null;
-let meterCount = 0;
+let scanActive = false;
+let scanFrame = null;
+let scanBusy = false;
 
-let qrDetector = null;
-let qrDetectionRunning = false;
-let qrAnimationId = null;
-let lastQrScanTime = 0;
-let jsQrLoaded = false;
+let executor = "";
+let referenceStart = null;
+let meters = [];
+let scannedSerial = "";
 
 const $ = id => document.getElementById(id);
 
-// ---------- СВЯЗЬ С СЕРВЕРОМ ----------
+// ---------- ОБЩИЕ ФУНКЦИИ ----------
+
+function showSection(id) {
+  [
+    "setupSection",
+    "metersSection",
+    "runningSection",
+    "finishSection",
+    "resultsSection"
+  ].forEach(sectionId => {
+    $(sectionId).classList.add("hidden");
+  });
+
+  $(id).classList.remove("hidden");
+}
+
+function readNumber(value, label) {
+  const cleaned = String(value).trim().replace(",", ".");
+
+  if (cleaned === "") {
+    throw new Error("Заполни поле: " + label);
+  }
+
+  const number = Number(cleaned);
+
+  if (!Number.isFinite(number) || number < 0) {
+    throw new Error("Проверь значение поля: " + label);
+  }
+
+  return number;
+}
+
+function formatNumber(value) {
+  return Number(value).toLocaleString("ru-RU", {
+    maximumFractionDigits: 6
+  });
+}
+
+// ---------- СВЯЗЬ С GOOGLE APPS SCRIPT ----------
 
 async function apiRequest(action, payload = {}) {
   const response = await fetch(API_URL, {
@@ -33,487 +70,381 @@ async function apiRequest(action, payload = {}) {
   return await response.json();
 }
 
-async function loadInitialData() {
-  try {
-    initialData = await apiRequest("getInitialData");
+// ---------- ЭТАП 1: ЭТАЛОН ----------
 
-    if (!initialData.success) {
-      throw new Error(initialData.message || "Не удалось получить настройки");
+$("saveReferenceStart").addEventListener("click", () => {
+  try {
+    executor = $("executor").value.trim();
+
+    if (!executor) {
+      throw new Error("Введи имя исполнителя.");
     }
 
-    console.log("Настройки загружены:", initialData);
+    referenceStart = readNumber(
+      $("referenceStart").value,
+      "Начальное показание эталона"
+    );
+
+    showSection("metersSection");
+    updateMeterCounter();
 
   } catch (error) {
-    console.error(error);
-    alert("Не удалось связаться с сервером. Проверь подключение и адрес API.");
+    alert(error.message);
   }
-}
-
-// ---------- ИСПЫТУЕМЫЕ ПРИБОРЫ ----------
-
-function addMeter() {
-  if (meterCount >= MAX_METERS) {
-    alert("Можно добавить не более 6 испытуемых приборов.");
-    return;
-  }
-
-  meterCount++;
-
-  const number = meterCount;
-  const container = $("metersList");
-  const item = document.createElement("div");
-
-  item.className = "meter-item";
-
-  item.innerHTML = `
-    <h4>Прибор №${number}</h4>
-
-    <label>Серийный номер</label>
-    <input class="serial" type="text"
-      placeholder="Например, SN 00012345">
-
-    <label>Начальное показание (м³)</label>
-    <input class="meter-start" type="number"
-      step="any" placeholder="Введите показание">
-
-    <label>Конечное показание (м³)</label>
-    <input class="meter-end" type="number"
-      step="any" placeholder="Введите показание">
-
-    <button class="button secondary remove-meter">
-      Удалить прибор
-    </button>
-  `;
-
-  item.querySelector(".remove-meter").addEventListener("click", () => {
-    item.remove();
-    meterCount--;
-    updateMeterNumbers();
-  });
-
-  container.appendChild(item);
-}
-
-function updateMeterNumbers() {
-  document.querySelectorAll(".meter-item").forEach((item, index) => {
-    item.querySelector("h4").textContent = `Прибор №${index + 1}`;
-  });
-}
-
-// ---------- QR: ПОДГОТОВКА ----------
-
-function createQrOverlay() {
-  const stage = document.querySelector(".camera-stage");
-
-  if (!stage) return;
-
-  if (!$("qrDetectionFrame")) {
-    const border = document.createElement("div");
-    border.id = "qrDetectionFrame";
-
-    Object.assign(border.style, {
-      position: "absolute",
-      display: "none",
-      border: "3px solid #22c55e",
-      borderRadius: "6px",
-      pointerEvents: "none",
-      zIndex: "10",
-      boxSizing: "border-box"
-    });
-
-    stage.appendChild(border);
-  }
-
-  if (!$("qrStatus")) {
-    const status = document.createElement("p");
-    status.id = "qrStatus";
-    status.textContent = "Ожидание камеры";
-
-    status.style.cssText =
-      "font-size:14px;color:#475569;margin-top:8px;";
-
-    $("cameraStatus").insertAdjacentElement("afterend", status);
-  }
-}
-
-function updateQrStatus(message) {
-  createQrOverlay();
-
-  if ($("qrStatus")) {
-    $("qrStatus").textContent = message;
-  }
-}
-
-// ---------- ЗАГРУЗКА QR-РАСПОЗНАВАТЕЛЯ ----------
-
-function loadJsQR() {
-  return new Promise((resolve, reject) => {
-    if (window.jsQR) {
-      jsQrLoaded = true;
-      resolve();
-      return;
-    }
-
-    const script = document.createElement("script");
-
-    script.src =
-      "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
-
-    script.onload = () => {
-      if (window.jsQR) {
-        jsQrLoaded = true;
-        resolve();
-      } else {
-        reject(new Error("Библиотека jsQR не загрузилась."));
-      }
-    };
-
-    script.onerror = () => {
-      reject(new Error("Не удалось загрузить библиотеку jsQR."));
-    };
-
-    document.head.appendChild(script);
-  });
-}
-
-async function prepareQrDetector() {
-  qrDetector = null;
-
-  try {
-    await loadJsQR();
-
-    console.log("Используем jsQR для распознавания.");
-    updateQrStatus("Распознаватель jsQR загружен. Ищем QR-код...");
-
-  } catch (error) {
-    console.error("Ошибка загрузки jsQR:", error);
-    updateQrStatus("Не удалось загрузить распознаватель QR.");
-    throw error;
-  }
-}
-
-// ---------- QR: ОТОБРАЖЕНИЕ РАМКИ ----------
-
-function showQrFrame(x, y, width, height) {
-  const video = $("camera");
-  const frame = $("qrDetectionFrame");
-
-  if (!video || !frame || !video.videoWidth) return;
-
-  const videoWidth = video.videoWidth;
-  const videoHeight = video.videoHeight;
-
-  const scaleX = video.clientWidth / videoWidth;
-  const scaleY = video.clientHeight / videoHeight;
-
-  frame.style.left = (x * scaleX) + "px";
-  frame.style.top = (y * scaleY) + "px";
-  frame.style.width = (width * scaleX) + "px";
-  frame.style.height = (height * scaleY) + "px";
-  frame.style.display = "block";
-}
-
-function hideQrFrame() {
-  const frame = $("qrDetectionFrame");
-
-  if (frame) {
-    frame.style.display = "none";
-  }
-}
-
-// ---------- QR: АНАЛИЗ КАДРА ----------
-
-async function detectQrInFrame(video) {
-  if (qrDetector) {
-    const codes = await qrDetector.detect(video);
-
-    if (!codes.length) return null;
-
-    const box = codes[0].boundingBox;
-
-    return {
-      x: box.x,
-      y: box.y,
-      width: box.width,
-      height: box.height,
-      data: codes[0].rawValue
-    };
-  }
-
-  if (!window.jsQR) return null;
-
-  const maxWidth = 960;
-  const ratio = Math.min(1, maxWidth / video.videoWidth);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(video.videoWidth * ratio);
-  canvas.height = Math.round(video.videoHeight * ratio);
-
-  const context = canvas.getContext("2d", {
-    willReadFrequently: true
-  });
-
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-  const imageData = context.getImageData(
-    0, 0, canvas.width, canvas.height
-  );
-
-  const code = window.jsQR(
-    imageData.data,
-    imageData.width,
-    imageData.height,
-    { inversionAttempts: "attemptBoth" }
-  );
-
-  if (!code) return null;
-
-  const points = [
-    code.location.topLeft,
-    code.location.topRight,
-    code.location.bottomRight,
-    code.location.bottomLeft
-  ];
-
-  const xs = points.map(point => point.x);
-  const ys = points.map(point => point.y);
-
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  const right = Math.max(...xs);
-  const bottom = Math.max(...ys);
-
-  return {
-    x: x / ratio,
-    y: y / ratio,
-    width: (right - x) / ratio,
-    height: (bottom - y) / ratio,
-    data: code.data
-  };
-}
-
-// ---------- QR: НЕПРЕРЫВНОЕ ОБНАРУЖЕНИЕ ----------
-
-function startQrDetection() {
-  qrDetectionRunning = true;
-  lastQrScanTime = 0;
-
-  $("recognitionFrame").style.display = "none";
-
-  updateQrStatus("Ищем QR-код...");
-
-  async function scanFrame(timestamp) {
-    if (!qrDetectionRunning) return;
-
-    qrAnimationId = requestAnimationFrame(scanFrame);
-
-    if (timestamp - lastQrScanTime < 200) return;
-
-    lastQrScanTime = timestamp;
-
-    const video = $("camera");
-
-    if (!video || video.readyState < 2 || !video.videoWidth) {
-      return;
-    }
-
-    try {
-      const qr = await detectQrInFrame(video);
-
-      if (!qr) {
-        hideQrFrame();
-        updateQrStatus("QR-код не найден. Ищем...");
-        return;
-      }
-
-      showQrFrame(qr.x, qr.y, qr.width, qr.height);
-
-      updateQrStatus(
-        "QR-код найден! Данные: " + qr.data
-      );
-
-      console.log("Обнаружен QR-код:", qr);
-
-    } catch (error) {
-      console.error("Ошибка распознавания QR:", error);
-      updateQrStatus("Ошибка анализа изображения.");
-    }
-  }
-
-  qrAnimationId = requestAnimationFrame(scanFrame);
-}
-
-function stopQrDetection() {
-  qrDetectionRunning = false;
-
-  if (qrAnimationId !== null) {
-    cancelAnimationFrame(qrAnimationId);
-    qrAnimationId = null;
-  }
-
-  hideQrFrame();
-
-  if ($("recognitionFrame")) {
-    $("recognitionFrame").style.display = "block";
-  }
-
-  updateQrStatus("Поиск QR-кода остановлен.");
-}
+});
 
 // ---------- КАМЕРА ----------
 
-function updateCameraStatus(message) {
-  $("cameraStatus").textContent = message;
-}
-
-function getCameraDescription(track) {
-  const settings = track.getSettings();
-
-  const width = settings.width || "?";
-  const height = settings.height || "?";
-  const fps = settings.frameRate || "?";
-  const focus = settings.focusMode || "не сообщается";
-
-  return `Камера: ${width}×${height}, ${fps} кадр/с. Фокус: ${focus}`;
-}
-
 async function startCamera() {
+  if (!window.jsQR) {
+    alert("Не загрузилась библиотека распознавания QR. Проверь интернет.");
+    return;
+  }
+
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     alert("Камера недоступна. Открой приложение через HTTPS.");
     return;
   }
 
-  if (cameraStream) {
-    stopCamera();
+  if (meters.length >= MAX_METERS) {
+    alert("Уже добавлено максимальное количество приборов.");
+    return;
   }
 
-  updateCameraStatus("Запрашиваем камеру...");
+  stopCamera();
+
+  $("cameraStatus").textContent = "Запрашиваем доступ к камере...";
+  $("cameraBox").classList.remove("hidden");
+  $("stopCamera").classList.remove("hidden");
 
   try {
-    const constraints = {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
         facingMode: { ideal: "environment" },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-        frameRate: { ideal: 30, max: 30 }
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
       }
-    };
-
-    cameraStream = await navigator.mediaDevices.getUserMedia(constraints);
+    });
 
     const video = $("camera");
     video.srcObject = cameraStream;
 
     await video.play();
 
-    cameraTrack = cameraStream.getVideoTracks()[0];
+    $("cameraStatus").textContent =
+      "Наведите камеру на QR-код водосчётчика.";
 
-    try {
-      const capabilities = cameraTrack.getCapabilities
-        ? cameraTrack.getCapabilities()
-        : {};
+    scanActive = true;
+    scanBusy = false;
 
-      console.log("Возможности камеры:", capabilities);
-
-      if (
-        capabilities.focusMode &&
-        capabilities.focusMode.includes("continuous")
-      ) {
-        await cameraTrack.applyConstraints({
-          advanced: [{ focusMode: "continuous" }]
-        });
-
-        console.log("Непрерывный автофокус включён.");
-      }
-
-    } catch (focusError) {
-      console.warn("Не удалось настроить автофокус:", focusError);
-    }
-
-    updateCameraStatus("Камера включена. " + getCameraDescription(cameraTrack));
-
-    console.log("Параметры видеопотока:", cameraTrack.getSettings());
-
-    createQrOverlay();
-
-    updateQrStatus("Подготавливаем распознавание QR...");
-
-    await prepareQrDetector();
-
-    if (!cameraStream) return;
-
-    startQrDetection();
-
-    cameraTrack.addEventListener("ended", () => {
-      stopQrDetection();
-      updateCameraStatus("Камера отключена.");
-      cameraStream = null;
-      cameraTrack = null;
-    });
+    scanFrame = requestAnimationFrame(scanQrFrame);
 
   } catch (error) {
-    console.error("Ошибка камеры или QR:", error);
+    console.error("Ошибка камеры:", error);
 
-    updateCameraStatus("Не удалось запустить камеру или распознавание QR.");
-
-    alert(
-      "Ошибка: " + error.message +
-      "\nПроверь разрешения Safari и подключение к интернету."
-    );
+    $("cameraStatus").textContent =
+      "Не удалось включить камеру: " + error.message;
 
     stopCamera();
+    $("cameraBox").classList.add("hidden");
+    $("stopCamera").classList.add("hidden");
   }
 }
 
 function stopCamera() {
-  stopQrDetection();
+  scanActive = false;
+
+  if (scanFrame !== null) {
+    cancelAnimationFrame(scanFrame);
+    scanFrame = null;
+  }
 
   if (cameraStream) {
     cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
   }
 
-  cameraTrack = null;
-
   $("camera").srcObject = null;
-  updateCameraStatus("Камера выключена.");
 }
 
-// ---------- ПРОВЕРКА ПОКАЗАНИЙ ----------
+function scanQrFrame() {
+  if (!scanActive) return;
 
-function validateNumber(value, label) {
-  if (value === "" || value === null || value === undefined) {
-    throw new Error(`Не заполнено поле: ${label}`);
+  scanFrame = requestAnimationFrame(scanQrFrame);
+
+  if (scanBusy) return;
+
+  const video = $("camera");
+
+  if (!video || video.readyState < 2 || !video.videoWidth) {
+    return;
   }
 
-  const number = Number(String(value).replace(",", "."));
+  scanBusy = true;
 
-  if (!Number.isFinite(number) || number < 0) {
-    throw new Error(`Проверь поле: ${label}`);
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1000 / video.videoWidth);
+
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+
+    const context = canvas.getContext("2d", {
+      willReadFrequently: true
+    });
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const imageData = context.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    const code = window.jsQR(
+      imageData.data,
+      imageData.width,
+      imageData.height,
+      { inversionAttempts: "attemptBoth" }
+    );
+
+    if (code && code.data) {
+      handleScannedQr(code.data);
+    }
+
+  } catch (error) {
+    console.error("Ошибка чтения QR:", error);
+
+  } finally {
+    scanBusy = false;
   }
-
-  return number;
 }
+
+// ---------- ОБРАБОТКА QR ----------
+
+function handleScannedQr(value) {
+  if (!scanActive) return;
+
+  const serial = String(value).trim();
+
+  if (!serial) return;
+
+  stopCamera();
+
+  const duplicate = meters.some(
+    meter => meter.serial.toLowerCase() === serial.toLowerCase()
+  );
+
+  if (duplicate) {
+    $("cameraStatus").textContent =
+      "Этот прибор уже добавлен. Отсканируй другой QR-код.";
+
+    $("cameraBox").classList.add("hidden");
+    $("stopCamera").classList.add("hidden");
+
+    alert("Этот серийный номер уже есть в списке.");
+
+    return;
+  }
+
+  if (meters.length >= MAX_METERS) {
+    alert("Достигнут лимит — 6 приборов.");
+    return;
+  }
+
+  scannedSerial = serial;
+
+  $("scannedSerial").value = serial;
+  $("meterStart").value = "";
+
+  $("cameraPanel").classList.add("hidden");
+  $("meterInputPanel").classList.remove("hidden");
+
+  $("meterStart").focus();
+}
+
+$("startCamera").addEventListener("click", startCamera);
+
+$("stopCamera").addEventListener("click", () => {
+  stopCamera();
+
+  $("cameraBox").classList.add("hidden");
+  $("stopCamera").classList.add("hidden");
+
+  $("cameraStatus").textContent = "Камера выключена.";
+});
+
+// ---------- ДОБАВЛЕНИЕ ПРИБОРА ----------
+
+$("addScannedMeter").addEventListener("click", () => {
+  try {
+    if (!scannedSerial) {
+      throw new Error("Сначала отсканируй QR-код.");
+    }
+
+    const start = readNumber(
+      $("meterStart").value,
+      "Начальное показание прибора"
+    );
+
+    const duplicate = meters.some(
+      meter => meter.serial.toLowerCase() === scannedSerial.toLowerCase()
+    );
+
+    if (duplicate) {
+      throw new Error("Этот прибор уже добавлен.");
+    }
+
+    meters.push({
+      serial: scannedSerial,
+      start: start,
+      end: null
+    });
+
+    scannedSerial = "";
+
+    $("meterInputPanel").classList.add("hidden");
+    $("cameraPanel").classList.remove("hidden");
+
+    $("cameraStatus").textContent =
+      "Прибор добавлен. Можно сканировать следующий.";
+
+    renderMeters();
+    updateMeterCounter();
+
+    if (meters.length >= MAX_METERS) {
+      $("startCamera").disabled = true;
+      $("cameraStatus").textContent =
+        "Добавлено 6 приборов. Можно начинать прогонку.";
+    } else {
+      $("startCamera").disabled = false;
+    }
+
+  } catch (error) {
+    alert(error.message);
+  }
+});
+
+$("cancelScannedMeter").addEventListener("click", () => {
+  scannedSerial = "";
+
+  $("meterInputPanel").classList.add("hidden");
+  $("cameraPanel").classList.remove("hidden");
+
+  $("cameraStatus").textContent =
+    "Сканирование отменено. Можно попробовать ещё раз.";
+});
+
+// ---------- СПИСОК ПРИБОРОВ ----------
+
+function renderMeters() {
+  const container = $("metersList");
+  container.innerHTML = "";
+
+  meters.forEach((meter, index) => {
+    const card = document.createElement("div");
+    card.className = "meter-card";
+
+    const title = document.createElement("h3");
+    title.textContent = "Прибор №" + (index + 1);
+
+    const serial = document.createElement("div");
+    serial.className = "serial";
+    serial.textContent = meter.serial;
+
+    const reading = document.createElement("div");
+    reading.className = "hint";
+    reading.textContent =
+      "Начальное показание: " + formatNumber(meter.start) + " м³";
+
+    const removeButton = document.createElement("button");
+    removeButton.className = "danger";
+    removeButton.textContent = "Удалить прибор";
+
+    removeButton.addEventListener("click", () => {
+      if (!confirm("Удалить этот прибор из испытания?")) return;
+
+      meters.splice(index, 1);
+      renderMeters();
+      updateMeterCounter();
+
+      $("startCamera").disabled = false;
+      $("cameraStatus").textContent =
+        "Можно сканировать следующий прибор.";
+    });
+
+    card.append(title, serial, reading, removeButton);
+    container.appendChild(card);
+  });
+
+  $("startTest").disabled = meters.length === 0;
+}
+
+function updateMeterCounter() {
+  $("meterCounter").textContent =
+    "Добавлено приборов: " + meters.length + " из " + MAX_METERS;
+
+  $("startTest").disabled = meters.length === 0;
+}
+
+// ---------- НАЧАЛО ПРОГОНКИ ----------
+
+$("startTest").addEventListener("click", () => {
+  if (meters.length === 0) {
+    alert("Сначала добавь хотя бы один прибор.");
+    return;
+  }
+
+  if (!confirm("Все начальные показания проверены? Начать прогонку?")) {
+    return;
+  }
+
+  stopCamera();
+  showSection("runningSection");
+});
+
+// ---------- ЗАВЕРШЕНИЕ ПРОГОНКИ ----------
+
+$("finishRun").addEventListener("click", () => {
+  const container = $("finalMetersList");
+  container.innerHTML = "";
+
+  meters.forEach((meter, index) => {
+    const card = document.createElement("div");
+    card.className = "meter-card";
+
+    const title = document.createElement("h3");
+    title.textContent = "Прибор №" + (index + 1);
+
+    const serial = document.createElement("div");
+    serial.className = "serial";
+    serial.textContent = meter.serial;
+
+    const label = document.createElement("label");
+    label.textContent = "Конечное показание (м³)";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.placeholder = "Введите показание";
+    input.id = "meterEnd_" + index;
+
+    card.append(title, serial, label, input);
+    container.appendChild(card);
+  });
+
+  showSection("finishSection");
+});
 
 // ---------- СОХРАНЕНИЕ ИСПЫТАНИЯ ----------
 
-async function finishTest() {
-  const button = $("finishTest");
+$("saveTest").addEventListener("click", async () => {
+  const button = $("saveTest");
 
   try {
-    const executor = $("executor").value.trim();
-
-    if (!executor) {
-      throw new Error("Укажи имя исполнителя.");
-    }
-
-    const referenceStart = validateNumber(
-      $("referenceStart").value,
-      "Начальное показание эталона"
-    );
-
-    const referenceEnd = validateNumber(
+    const referenceEnd = readNumber(
       $("referenceEnd").value,
       "Конечное показание эталона"
     );
@@ -524,78 +455,59 @@ async function finishTest() {
       );
     }
 
-    const meters = [];
-
-    document.querySelectorAll(".meter-item").forEach(item => {
-      const serial = item.querySelector(".serial").value.trim();
-      const startValue = item.querySelector(".meter-start").value;
-      const endValue = item.querySelector(".meter-end").value;
-
-      if (!serial && !startValue && !endValue) return;
-
-      if (!serial) {
-        throw new Error("Укажи серийный номер каждого заполненного прибора.");
-      }
-
-      const start = validateNumber(
-        startValue,
-        `Начальное показание ${serial}`
+    const metersForSave = meters.map((meter, index) => {
+      const end = readNumber(
+        $("meterEnd_" + index).value,
+        "Конечное показание " + meter.serial
       );
 
-      const end = validateNumber(
-        endValue,
-        `Конечное показание ${serial}`
-      );
-
-      if (end < start) {
+      if (end < meter.start) {
         throw new Error(
-          `Конечное показание прибора ${serial} меньше начального.`
+          "Конечное показание прибора " + meter.serial +
+          " меньше начального."
         );
       }
 
-      meters.push({ serial, start, end });
+      return {
+        serial: meter.serial,
+        start: meter.start,
+        end: end
+      };
     });
 
-    if (meters.length === 0) {
-      throw new Error("Добавь хотя бы один испытуемый прибор.");
-    }
-
-    if (meters.length > MAX_METERS) {
-      throw new Error("Допускается не более 6 приборов.");
-    }
-
-    if (!confirm(`Сохранить испытание для ${meters.length} прибор(ов)?`)) {
+    if (!confirm("Сохранить результаты испытания?")) {
       return;
     }
 
     button.disabled = true;
-    button.textContent = "Сохранение...";
+    button.textContent = "Сохраняем...";
 
     const result = await apiRequest("saveTest", {
-      executor,
-      referenceStart,
-      referenceEnd,
-      meters
+      executor: executor,
+      referenceStart: referenceStart,
+      referenceEnd: referenceEnd,
+      meters: metersForSave
     });
 
     if (!result.success) {
-      throw new Error(result.message || "Сервер не сохранил испытание.");
+      throw new Error(
+        result.message || "Не удалось сохранить испытание."
+      );
     }
 
     showResults(result);
-
-    alert("Испытание успешно сохранено!");
+    showSection("resultsSection");
 
   } catch (error) {
     alert(error.message);
 
   } finally {
     button.disabled = false;
-    button.textContent = "Завершить испытание";
+    button.textContent = "Сохранить испытание";
   }
-}
+});
 
-// ---------- ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ----------
+// ---------- РЕЗУЛЬТАТЫ ----------
 
 function showResults(result) {
   const container = $("results");
@@ -614,36 +526,63 @@ function showResults(result) {
       statusClass = "repeat";
     }
 
-    row.className = `result-row ${statusClass}`;
+    row.className = "result-row " + statusClass;
 
     const title = document.createElement("strong");
     title.textContent = item.serial;
 
     const details = document.createElement("p");
-
     details.textContent =
-      `Объём: ${item.volume} м³ | ` +
-      `Отклонение: ${item.deviationLiters} л | ` +
-      `Погрешность: ${item.errorPercent}% | ` +
-      `Оценка: ${item.status}`;
+      "Объём: " + item.volume + " м³\n" +
+      "Отклонение: " + item.deviationLiters + " л\n" +
+      "Погрешность: " + item.errorPercent + "%\n" +
+      "Оценка: " + item.status;
 
     row.append(title, details);
     container.appendChild(row);
   });
+
+  if (results.length === 0) {
+    container.textContent =
+      "Испытание сохранено, но сервер не вернул список результатов.";
+  }
 }
 
-// ---------- КНОПКИ ----------
+// ---------- НОВОЕ ИСПЫТАНИЕ ----------
 
-$("addMeter").addEventListener("click", addMeter);
-$("startCamera").addEventListener("click", startCamera);
-$("stopCamera").addEventListener("click", stopCamera);
-$("finishTest").addEventListener("click", finishTest);
+$("newTest").addEventListener("click", () => {
+  if (!confirm("Начать новое испытание?")) return;
 
-$("scanReference").addEventListener("click", () => {
-  alert("Автоматическое распознавание эталона подключим следующим этапом.");
+  stopCamera();
+
+  executor = "";
+  referenceStart = null;
+  meters = [];
+  scannedSerial = "";
+
+  $("executor").value = "";
+  $("referenceStart").value = "";
+  $("referenceEnd").value = "";
+  $("meterStart").value = "";
+  $("scannedSerial").value = "";
+
+  $("metersList").innerHTML = "";
+  $("finalMetersList").innerHTML = "";
+  $("results").innerHTML = "";
+
+  $("cameraPanel").classList.remove("hidden");
+  $("meterInputPanel").classList.add("hidden");
+
+  $("cameraBox").classList.add("hidden");
+  $("stopCamera").classList.add("hidden");
+
+  $("startCamera").disabled = false;
+  $("cameraStatus").textContent = "Камера выключена.";
+
+  updateMeterCounter();
+  showSection("setupSection");
 });
 
 // ---------- ЗАПУСК ----------
 
-addMeter();
-loadInitialData();
+updateMeterCounter();
