@@ -1,0 +1,164 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.header {
+  background: #172554;
+  color: white;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.header h1 {
+  margin: 0 0 8px;
+  font-size: 25px;
+}
+
+.header p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.container {
+  width: 100%;
+  max-width: 850px;
+  margin: 25px auto;
+  padding: 0 15px;
+}
+
+.card {
+  background: white;
+  border-radius: 12px;
+  padding: 22px;
+  margin-bottom: 20px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+}
+
+h2 {
+  margin-top: 0;
+  color: #172554;
+}
+
+h3 {
+  margin-bottom: 12px;
+}
+
+label {
+  display: block;
+  margin-bottom: 7px;
+  font-weight: bold;
+}
+
+input {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.button {
+  width: 100%;
+  padding: 14px;
+  margin: 7px 0;
+  border: none;
+  border-radius: 8px;
+  background: #2563eb;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.button.secondary {
+  background: #475569;
+}
+
+.button.primary {
+  background: #15803d;
+  margin-top: 18px;
+}
+
+.button:active {
+  opacity: 0.8;
+}
+
+.section-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 22px 0;
+}
+
+.status {
+  padding: 10px;
+  background: #f1f5f9;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  color: #475569;
+}
+
+#camera {
+  display: block;
+  width: 100%;
+  max-height: 350px;
+  background: #0f172a;
+  border-radius: 8px;
+  object-fit: contain;
+  margin: 12px 0;
+}
+
+.meter-item {
+  padding: 15px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.meter-item h4 {
+  margin: 0 0 12px;
+}
+
+.result-row {
+  padding: 14px;
+  border-radius: 8px;
+  margin: 10px 0;
+  background: #f1f5f9;
+}
+
+.result-row.pass {
+  background: #dcfce7;
+}
+
+.result-row.repeat {
+  background: #fef9c3;
+}
+
+.result-row.fail {
+  background: #fee2e2;
+}
+
+footer {
+  text-align: center;
+  color: #64748b;
+  padding: 20px;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .header h1 {
+    font-size: 21px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+}
