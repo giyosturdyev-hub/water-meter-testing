@@ -1,106 +1,254 @@
 
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#172554">
-<title>Испытание водосчётчиков</title>
-<link rel="stylesheet" href="style.css">
-<style>
-video {
-  display:block;
-  width:100%;
-  max-height:65vh;
-  object-fit:contain;
-  background:#000;
-  border-radius:10px;
+const API_URL = "https://script.google.com/macros/s/AKfycbxo_P_Ty7bVbcdPvnfcksw05bdRuGxeZL8nAkcMtTPBjyUDWNAa-_Gzewj7KyN1PT48-A/exec";
+const MAX_METERS = 6;
+
+let cameraStream = null;
+let cameraTrack = null;
+let initialData = null;
+let meterCount = 0;
+
+const $ = id => document.getElementById(id);
+
+async function apiRequest(action, payload = {}) {
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action, payload })
+  });
+  if (!response.ok) throw new Error("Ошибка сервера: " + response.status);
+  return response.json();
 }
-.meter-item {
-  padding:14px;
-  margin:12px 0;
-  border:1px solid #cbd5e1;
-  border-radius:10px;
+
+async function loadInitialData() {
+  try {
+    initialData = await apiRequest("getInitialData");
+    if (!initialData.success) throw new Error("Не удалось загрузить настройки");
+    console.log("Настройки:", initialData);
+  } catch (error) {
+    console.error(error);
+    alert("Ошибка связи с Google Sheets: " + error.message);
+  }
 }
-.meter-item input,
-.reference-input {
-  display:block;
-  width:100%;
-  padding:12px;
-  margin:7px 0 14px;
-  box-sizing:border-box;
-  font-size:16px;
+
+function addMeter() {
+  if (meterCount >= MAX_METERS) {
+    alert("Максимум 6 приборов.");
+    return;
+  }
+
+  meterCount++;
+  const item = document.createElement("div");
+  item.className = "meter-item";
+
+  item.innerHTML = `
+    <h4>Прибор №${meterCount}</h4>
+    <label>Серийный номер</label>
+    <input class="serial" placeholder="SN 00012345">
+    <label>Начальное показание (м³)</label>
+    <input class="meter-start" type="number" step="any">
+    <label>Конечное показание (м³)</label>
+    <input class="meter-end" type="number" step="any">
+    <button type="button" class="button secondary remove-meter">Удалить</button>
+  `;
+
+  item.querySelector(".remove-meter").onclick = () => {
+    item.remove();
+    meterCount--;
+    updateMeterNumbers();
+  };
+
+  $("metersList").appendChild(item);
 }
-.result-row {
-  padding:12px;
-  margin:8px 0;
-  border-radius:8px;
+
+function updateMeterNumbers() {
+  document.querySelectorAll(".meter-item").forEach((item, index) => {
+    item.querySelector("h4").textContent = `Прибор №${index + 1}`;
+  });
 }
-.pass {background:#d1fae5;color:#065f46}
-.repeat {background:#fef3c7;color:#92400e}
-.fail {background:#fee2e2;color:#991b1b}
-</style>
-</head>
-<body>
-<header class="header">
-  <h1>Испытание водосчётчиков</h1>
-  <p>Автоматизированная система контроля погрешности</p>
-</header>
 
-<main class="container">
-<section class="card">
-  <h2>Испытание</h2>
+function updateCameraStatus(message) {
+  $("cameraStatus").textContent = message;
+}
 
-  <label for="executor">Исполнитель</label>
-  <input id="executor" type="text" placeholder="Имя исполнителя">
+async function startCamera() {
+  stopCamera();
 
-  <div class="section-divider"></div>
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 }
+      }
+    });
 
-  <h3>Эталонный прибор</h3>
-  <div id="referenceStatus" class="status">Ожидает сканирования</div>
-  <button id="scanReference" class="button">Сканировать эталон</button>
+    const video = $("camera");
+    video.srcObject = cameraStream;
+    await video.play();
 
-  <label for="referenceStart">Начальное показание эталона (м³)</label>
-  <input id="referenceStart" class="reference-input"
-    type="number" step="any" placeholder="Начальное показание">
+    cameraTrack = cameraStream.getVideoTracks()[0];
 
-  <label for="referenceEnd">Конечное показание эталона (м³)</label>
-  <input id="referenceEnd" class="reference-input"
-    type="number" step="any" placeholder="Конечное показание">
+    try {
+      const capabilities = cameraTrack.getCapabilities();
 
-  <div class="section-divider"></div>
+      if (capabilities.focusMode?.includes("continuous")) {
+        await cameraTrack.applyConstraints({
+          advanced: [{ focusMode: "continuous" }]
+        });
+      }
+    } catch (e) {
+      console.warn("Автофокус не удалось настроить:", e);
+    }
 
-  <h3>Испытуемые приборы</h3>
-  <div id="metersList"></div>
-  <button id="addMeter" class="button secondary">Добавить прибор</button>
+    const settings = cameraTrack.getSettings();
 
-  <div class="section-divider"></div>
+    updateCameraStatus(
+      `Камера включена: ${settings.width}×${settings.height}, ` +
+      `${settings.frameRate || "?"} кадр/с`
+    );
 
-  <h3>Камера</h3>
-  <video id="camera" autoplay playsinline muted></video>
-  <p id="cameraStatus">Камера не запущена</p>
-  <button id="startCamera" class="button">Включить камеру</button>
-  <button id="stopCamera" class="button secondary">Выключить камеру</button>
+    console.log("Параметры камеры:", settings);
 
-  <div class="section-divider"></div>
+  } catch (error) {
+    console.error(error);
+    updateCameraStatus("Ошибка камеры");
+    alert("Не удалось включить камеру: " + error.message);
+    stopCamera();
+  }
+}
 
-  <button id="finishTest" class="button primary">
-    Завершить испытание
-  </button>
-</section>
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+  cameraTrack = null;
+  if ($("camera")) $("camera").srcObject = null;
+  updateCameraStatus("Камера выключена");
+}
 
-<section class="card">
-  <h2>Результаты</h2>
-  <div id="results">
-    <p>Результаты появятся после завершения испытания.</p>
-  </div>
-</section>
-</main>
+function validateNumber(value, label) {
+  if (value === "" || value === null || value === undefined) {
+    throw new Error("Заполни поле: " + label);
+  }
 
-<footer>
-  <p>Water Meter Testing System</p>
-</footer>
+  const number = Number(value);
 
-<script src="app.js"></script>
-</body>
-</html>
+  if (!Number.isFinite(number) || number < 0) {
+    throw new Error("Некорректное значение: " + label);
+  }
+
+  return number;
+}
+
+async function finishTest() {
+  try {
+    const executor = $("executor").value.trim();
+    if (!executor) throw new Error("Укажи исполнителя.");
+
+    const referenceStart = validateNumber(
+      $("referenceStart").value,
+      "Начальное показание эталона"
+    );
+
+    const referenceEnd = validateNumber(
+      $("referenceEnd").value,
+      "Конечное показание эталона"
+    );
+
+    if (referenceEnd <= referenceStart) {
+      throw new Error("Конечное показание эталона должно быть больше начального.");
+    }
+
+    const meters = [];
+
+    document.querySelectorAll(".meter-item").forEach(item => {
+      const serial = item.querySelector(".serial").value.trim();
+      if (!serial) return;
+
+      const start = validateNumber(
+        item.querySelector(".meter-start").value,
+        "Начальное показание " + serial
+      );
+
+      const end = validateNumber(
+        item.querySelector(".meter-end").value,
+        "Конечное показание " + serial
+      );
+
+      if (end < start) {
+        throw new Error("Конечное показание " + serial + " меньше начального.");
+      }
+
+      meters.push({ serial, start, end });
+    });
+
+    if (!meters.length) throw new Error("Добавь хотя бы один прибор.");
+
+    if (!confirm(`Сохранить испытание для ${meters.length} приборов?`)) return;
+
+    $("finishTest").disabled = true;
+    $("finishTest").textContent = "Сохранение...";
+
+    const result = await apiRequest("saveTest", {
+      executor,
+      referenceStart,
+      referenceEnd,
+      meters
+    });
+
+    if (!result.success) {
+      throw new Error(result.message || "Ошибка сохранения.");
+    }
+
+    showResults(result);
+    alert("Испытание сохранено.");
+
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    $("finishTest").disabled = false;
+    $("finishTest").textContent = "Завершить испытание";
+  }
+}
+
+function showResults(result) {
+  const container = $("results");
+  container.innerHTML = "";
+
+  (result.results || []).forEach(item => {
+    const row = document.createElement("div");
+    const status = item.status || item.evaluation || "Результат";
+
+    row.className = "result-row " +
+      (status === "Годен" ? "pass" :
+       status === "Повторить" ? "repeat" : "fail");
+
+    const title = document.createElement("strong");
+    title.textContent = item.serial || "Прибор";
+
+    const details = document.createElement("p");
+    details.textContent =
+      `Объём: ${item.volume ?? "—"} м³ | ` +
+      `Отклонение: ${item.deviation ?? "—"} л | ` +
+      `Погрешность: ${item.error ?? "—"}% | ` +
+      `Оценка: ${status}`;
+
+    row.append(title, details);
+    container.appendChild(row);
+  });
+}
+
+$("addMeter").addEventListener("click", addMeter);
+$("startCamera").addEventListener("click", startCamera);
+$("stopCamera").addEventListener("click", stopCamera);
+$("finishTest").addEventListener("click", finishTest);
+
+$("scanReference").addEventListener("click", () => {
+  alert("QR-сканирование подключим следующим этапом.");
+});
+
+addMeter();
+loadInitialData();
