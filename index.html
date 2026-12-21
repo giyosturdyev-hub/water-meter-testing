@@ -7,7 +7,6 @@
 <meta name="theme-color" content="#172554">
 <title>Испытание водосчётчиков</title>
 
-
 <style>
 * { box-sizing: border-box; }
 
@@ -43,6 +42,10 @@ input {
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-size: 16px;
+}
+
+input[type="range"] {
+  padding: 0;
 }
 
 button {
@@ -170,6 +173,18 @@ video {
   </label>
   <input id="frameHeight" type="range" min="15" max="80" value="35">
 
+  <label for="frameX">
+    Положение по горизонтали:
+    <span id="frameXValue" class="range-value">50%</span>
+  </label>
+  <input id="frameX" type="range" min="5" max="95" value="50">
+
+  <label for="frameY">
+    Положение по вертикали:
+    <span id="frameYValue" class="range-value">50%</span>
+  </label>
+  <input id="frameY" type="range" min="5" max="95" value="50">
+
   <p class="frame-caption">
     Размести весь LCD-дисплей внутри зелёной рамки.
     В неё должны попасть все семь крупных и три маленьких разряда.
@@ -194,22 +209,38 @@ video {
 
 <script>
 const frame = document.getElementById("recognitionFrame");
+
 const widthSlider = document.getElementById("frameWidth");
 const heightSlider = document.getElementById("frameHeight");
+const xSlider = document.getElementById("frameX");
+const ySlider = document.getElementById("frameY");
 
 function updateFrame() {
   frame.style.width = widthSlider.value + "%";
   frame.style.height = heightSlider.value + "%";
+
+  frame.style.left = xSlider.value + "%";
+  frame.style.top = ySlider.value + "%";
+
+  frame.style.transform = "translate(-50%, -50%)";
 
   document.getElementById("frameWidthValue").textContent =
     widthSlider.value + "%";
 
   document.getElementById("frameHeightValue").textContent =
     heightSlider.value + "%";
+
+  document.getElementById("frameXValue").textContent =
+    xSlider.value + "%";
+
+  document.getElementById("frameYValue").textContent =
+    ySlider.value + "%";
 }
 
 widthSlider.addEventListener("input", updateFrame);
 heightSlider.addEventListener("input", updateFrame);
+xSlider.addEventListener("input", updateFrame);
+ySlider.addEventListener("input", updateFrame);
 
 updateFrame();
 </script>
