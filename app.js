@@ -1,4 +1,3 @@
-
 const API_URL = "https://script.google.com/macros/s/AKfycbxo_P_Ty7bVbcdPvnfcksw05bdRuGxeZL8nAkcMtTPBjyUDWNAa-_Gzewj7KyN1PT48-A/exec";
 
 const MAX_METERS = 6;
@@ -178,22 +177,19 @@ function loadJsQR() {
 }
 
 async function prepareQrDetector() {
-  if ("BarcodeDetector" in window) {
-    try {
-      qrDetector = new BarcodeDetector({
-        formats: ["qr_code"]
-      });
+  qrDetector = null;
 
-      console.log("Используем встроенный BarcodeDetector.");
-      return;
-    } catch (error) {
-      console.warn("BarcodeDetector недоступен:", error);
-    }
+  try {
+    await loadJsQR();
+
+    console.log("Используем jsQR для распознавания.");
+    updateQrStatus("Распознаватель jsQR загружен. Ищем QR-код...");
+
+  } catch (error) {
+    console.error("Ошибка загрузки jsQR:", error);
+    updateQrStatus("Не удалось загрузить распознаватель QR.");
+    throw error;
   }
-
-  await loadJsQR();
-
-  console.log("Используем библиотеку jsQR.");
 }
 
 // ---------- QR: ОТОБРАЖЕНИЕ РАМКИ ----------
