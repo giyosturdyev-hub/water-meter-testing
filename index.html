@@ -1,250 +1,327 @@
-
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#172554">
-<title>Испытание водосчётчиков</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Испытание водосчётчиков</title>
 
-<style>
-* { box-sizing: border-box; }
+  <style>
+    * { box-sizing: border-box; }
 
-body {
-  margin: 0;
-  padding: 16px;
-  font-family: Arial, sans-serif;
-  background: #f1f5f9;
-  color: #172554;
-}
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #f1f5f9;
+      color: #172033;
+      font-family: Arial, sans-serif;
+    }
 
-.container { max-width: 850px; margin: auto; }
+    .app {
+      max-width: 720px;
+      margin: 0 auto;
+    }
 
-header, section {
-  background: white;
-  padding: 18px;
-  border-radius: 12px;
-  margin-bottom: 16px;
-}
+    header {
+      background: #172554;
+      color: white;
+      padding: 22px;
+      border-radius: 16px;
+      margin-bottom: 18px;
+    }
 
-h1 { font-size: 25px; }
-h2 { font-size: 20px; }
+    header h1 {
+      margin: 0;
+      font-size: 24px;
+    }
 
-label {
-  display: block;
-  margin-top: 12px;
-}
+    header p {
+      margin: 8px 0 0;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
 
-input {
-  display: block;
-  width: 100%;
-  padding: 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  font-size: 16px;
-}
+    .step {
+      background: white;
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, .06);
+    }
 
-input[type="range"] {
-  padding: 0;
-}
+    .step h2 {
+      font-size: 19px;
+      margin: 0 0 16px;
+    }
 
-button {
-  padding: 12px 16px;
-  margin-top: 12px;
-  border: 0;
-  border-radius: 8px;
-  background: #2563eb;
-  color: white;
-  font-size: 16px;
-}
+    .step-number {
+      display: inline-flex;
+      width: 28px;
+      height: 28px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: #dbeafe;
+      color: #1d4ed8;
+      margin-right: 7px;
+      font-size: 14px;
+    }
 
-button.secondary { background: #475569; }
-button:disabled { opacity: .5; }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: bold;
+      margin: 14px 0 7px;
+    }
 
-.camera-stage {
-  position: relative;
-  width: 100%;
-  margin-top: 12px;
-  overflow: hidden;
-  background: #000;
-  border-radius: 10px;
-}
+    input {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 18px;
+      background: white;
+      color: #172033;
+    }
 
-video {
-  display: block;
-  width: 100%;
-  max-height: 60vh;
-  background: #000;
-  border-radius: 10px;
-  margin: 0;
-}
+    input:focus {
+      outline: 2px solid #93c5fd;
+      border-color: #2563eb;
+    }
 
-#recognitionFrame {
-  position: absolute;
-  width: 78%;
-  height: 35%;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  border: 3px solid #22c55e;
-  border-radius: 8px;
-  box-shadow: 0 0 0 1000px rgba(0,0,0,.20);
-  pointer-events: none;
-}
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 15px;
+      margin-top: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      background: #1d4ed8;
+      color: white;
+    }
 
-.frame-caption {
-  margin-top: 10px;
-  font-size: 14px;
-  color: #475569;
-}
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
 
-.range-value {
-  font-weight: bold;
-  color: #2563eb;
-}
+    button.secondary {
+      background: #e2e8f0;
+      color: #172033;
+    }
 
-.meter-item {
-  padding: 14px;
-  margin: 12px 0;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-}
+    button.danger {
+      background: #fee2e2;
+      color: #991b1b;
+    }
 
-.result-row {
-  padding: 12px;
-  margin: 8px 0;
-  border-radius: 8px;
-}
+    button.success {
+      background: #15803d;
+      color: white;
+    }
 
-.pass { background: #d1fae5; color: #065f46; }
-.repeat { background: #fef3c7; color: #92400e; }
-.fail { background: #fee2e2; color: #991b1b; }
+    .hidden { display: none !important; }
 
-#cameraStatus { font-size: 14px; }
-</style>
+    .camera-box {
+      overflow: hidden;
+      border-radius: 12px;
+      background: #0f172a;
+      margin-top: 14px;
+    }
+
+    video {
+      width: 100%;
+      display: block;
+      min-height: 220px;
+      object-fit: cover;
+    }
+
+    .status {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 9px;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .meter-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 11px;
+      padding: 14px;
+      margin-top: 12px;
+      background: #fff;
+    }
+
+    .meter-card h3 {
+      margin: 0 0 8px;
+      font-size: 17px;
+    }
+
+    .serial {
+      color: #1d4ed8;
+      font-weight: bold;
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+
+    .meter-count {
+      color: #64748b;
+      font-size: 14px;
+      margin-top: 12px;
+    }
+
+    .result-row {
+      padding: 14px;
+      border-radius: 10px;
+      margin-top: 10px;
+      border-left: 6px solid #94a3b8;
+      background: #f1f5f9;
+    }
+
+    .result-row.pass {
+      border-color: #16a34a;
+      background: #dcfce7;
+    }
+
+    .result-row.repeat {
+      border-color: #eab308;
+      background: #fef9c3;
+    }
+
+    .result-row.fail {
+      border-color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .result-row p {
+      margin: 8px 0 0;
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    .hint {
+      color: #64748b;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .big-status {
+      text-align: center;
+      padding: 18px;
+      border-radius: 12px;
+      background: #eff6ff;
+      font-weight: bold;
+      font-size: 18px;
+    }
+  </style>
 </head>
 
 <body>
-<div class="container">
+  <main class="app">
 
-<header>
-  <h1>Испытание водосчётчиков</h1>
-  <p>Автоматизированная система контроля погрешности</p>
-</header>
+    <header>
+      <h1>Испытание водосчётчиков</h1>
+      <p>Подготовка, прогонка и сохранение результатов</p>
+    </header>
 
-<section>
-  <h2>Испытание</h2>
+    <!-- ЭТАП 1 -->
+    <section class="step" id="setupSection">
+      <h2><span class="step-number">1</span>Подготовка испытания</h2>
 
-  <label for="executor">Исполнитель</label>
-  <input id="executor" type="text" placeholder="Имя исполнителя">
+      <label for="executor">Исполнитель</label>
+      <input id="executor" type="text" placeholder="Введите имя исполнителя">
 
-  <h3>Эталонный прибор</h3>
-  <p id="referenceStatus">Ожидает считывания</p>
-  <button id="scanReference">Сканировать эталон</button>
+      <label for="referenceStart">Начальное показание эталона (м³)</label>
+      <input id="referenceStart" type="text" inputmode="decimal"
+             placeholder="Например, 100.000">
 
-  <label for="referenceStart">Начальное показание эталона (м³)</label>
-  <input id="referenceStart" type="number" step="any">
+      <button id="saveReferenceStart">Продолжить</button>
+    </section>
 
-  <label for="referenceEnd">Конечное показание эталона (м³)</label>
-  <input id="referenceEnd" type="number" step="any">
+    <!-- ЭТАП 2 -->
+    <section class="step hidden" id="metersSection">
+      <h2><span class="step-number">2</span>Добавление испытуемых приборов</h2>
 
-  <h3>Испытуемые приборы</h3>
-  <div id="metersList"></div>
-  <button id="addMeter" class="secondary">Добавить прибор</button>
+      <div class="big-status" id="meterCounter">Добавлено приборов: 0 из 6</div>
 
-  <h3>Камера и область распознавания</h3>
+      <div id="cameraPanel">
+        <button id="startCamera">Включить сканер QR</button>
 
-  <div class="camera-stage">
-    <video id="camera" autoplay playsinline muted></video>
-    <div id="recognitionFrame"></div>
-  </div>
+        <div class="camera-box hidden" id="cameraBox">
+          <video id="camera" autoplay playsinline muted></video>
+        </div>
 
-  <p id="cameraStatus">Камера не запущена</p>
+        <div class="status" id="cameraStatus">
+          Камера выключена.
+        </div>
 
-  <label for="frameWidth">
-    Ширина рамки:
-    <span id="frameWidthValue" class="range-value">78%</span>
-  </label>
-  <input id="frameWidth" type="range" min="20" max="95" value="78">
+        <button id="stopCamera" class="secondary hidden">Выключить камеру</button>
+      </div>
 
-  <label for="frameHeight">
-    Высота рамки:
-    <span id="frameHeightValue" class="range-value">35%</span>
-  </label>
-  <input id="frameHeight" type="range" min="15" max="80" value="35">
+      <div id="meterInputPanel" class="hidden">
+        <div class="status">
+          QR-код распознан. Проверь серийный номер и введи начальное показание.
+        </div>
 
-  <label for="frameX">
-    Положение по горизонтали:
-    <span id="frameXValue" class="range-value">50%</span>
-  </label>
-  <input id="frameX" type="range" min="5" max="95" value="50">
+        <label for="scannedSerial">Серийный номер</label>
+        <input id="scannedSerial" type="text" readonly>
 
-  <label for="frameY">
-    Положение по вертикали:
-    <span id="frameYValue" class="range-value">50%</span>
-  </label>
-  <input id="frameY" type="range" min="5" max="95" value="50">
+        <label for="meterStart">Начальное показание прибора (м³)</label>
+        <input id="meterStart" type="text" inputmode="decimal"
+               placeholder="Введите показание">
 
-  <p class="frame-caption">
-    Размести весь LCD-дисплей внутри зелёной рамки.
-    В неё должны попасть все семь крупных и три маленьких разряда.
-  </p>
+        <button id="addScannedMeter">Добавить прибор</button>
+        <button id="cancelScannedMeter" class="secondary">Отмена</button>
+      </div>
 
-  <button id="startCamera">Включить камеру</button>
-  <button id="stopCamera" class="secondary">Выключить камеру</button>
+      <div id="metersList"></div>
 
-  <p>
-    <button id="finishTest">Завершить испытание</button>
-  </p>
-</section>
+      <button id="startTest" class="success" disabled>
+        Начать прогонку
+      </button>
+    </section>
 
-<section>
-  <h2>Результаты</h2>
-  <div id="results">
-    Результаты появятся после завершения испытания.
-  </div>
-</section>
+    <!-- ЭТАП 3 -->
+    <section class="step hidden" id="runningSection">
+      <h2><span class="step-number">3</span>Прогонка</h2>
 
-</div>
+      <div class="big-status">Испытание выполняется</div>
 
-<script>
-const frame = document.getElementById("recognitionFrame");
+      <p class="hint">
+        Начальные показания сохранены. После завершения прогонки нажми кнопку ниже.
+      </p>
 
-const widthSlider = document.getElementById("frameWidth");
-const heightSlider = document.getElementById("frameHeight");
-const xSlider = document.getElementById("frameX");
-const ySlider = document.getElementById("frameY");
+      <button id="finishRun" class="success">Завершить прогон</button>
+    </section>
 
-function updateFrame() {
-  frame.style.width = widthSlider.value + "%";
-  frame.style.height = heightSlider.value + "%";
+    <!-- ЭТАП 4 -->
+    <section class="step hidden" id="finishSection">
+      <h2><span class="step-number">4</span>Конечные показания</h2>
 
-  frame.style.left = xSlider.value + "%";
-  frame.style.top = ySlider.value + "%";
+      <label for="referenceEnd">Конечное показание эталона (м³)</label>
+      <input id="referenceEnd" type="text" inputmode="decimal"
+             placeholder="Введите показание">
 
-  frame.style.transform = "translate(-50%, -50%)";
+      <div id="finalMetersList"></div>
 
-  document.getElementById("frameWidthValue").textContent =
-    widthSlider.value + "%";
+      <button id="saveTest" class="success">Сохранить испытание</button>
+    </section>
 
-  document.getElementById("frameHeightValue").textContent =
-    heightSlider.value + "%";
+    <!-- РЕЗУЛЬТАТЫ -->
+    <section class="step hidden" id="resultsSection">
+      <h2>Результаты испытания</h2>
+      <div id="results"></div>
+      <button id="newTest" class="secondary">Новое испытание</button>
+    </section>
 
-  document.getElementById("frameXValue").textContent =
-    xSlider.value + "%";
+  </main>
 
-  document.getElementById("frameYValue").textContent =
-    ySlider.value + "%";
-}
-
-widthSlider.addEventListener("input", updateFrame);
-heightSlider.addEventListener("input", updateFrame);
-xSlider.addEventListener("input", updateFrame);
-ySlider.addEventListener("input", updateFrame);
-
-updateFrame();
-</script>
-
-<script src="app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
