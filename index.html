@@ -7,8 +7,10 @@
 <meta name="theme-color" content="#172554">
 <title>Испытание водосчётчиков</title>
 <link rel="stylesheet" href="style.css">
+
 <style>
 * { box-sizing: border-box; }
+
 body {
   margin: 0;
   padding: 16px;
@@ -16,16 +18,24 @@ body {
   background: #f1f5f9;
   color: #172554;
 }
+
 .container { max-width: 850px; margin: auto; }
+
 header, section {
   background: white;
   padding: 18px;
   border-radius: 12px;
   margin-bottom: 16px;
 }
+
 h1 { font-size: 25px; }
 h2 { font-size: 20px; }
-label { display: block; margin-top: 12px; }
+
+label {
+  display: block;
+  margin-top: 12px;
+}
+
 input {
   display: block;
   width: 100%;
@@ -34,6 +44,7 @@ input {
   border-radius: 8px;
   font-size: 16px;
 }
+
 button {
   padding: 12px 16px;
   margin-top: 12px;
@@ -43,33 +54,73 @@ button {
   color: white;
   font-size: 16px;
 }
+
 button.secondary { background: #475569; }
 button:disabled { opacity: .5; }
+
+.camera-stage {
+  position: relative;
+  width: 100%;
+  margin-top: 12px;
+  overflow: hidden;
+  background: #000;
+  border-radius: 10px;
+}
+
 video {
   display: block;
   width: 100%;
   max-height: 60vh;
   background: #000;
   border-radius: 10px;
-  margin-top: 12px;
+  margin: 0;
 }
+
+#recognitionFrame {
+  position: absolute;
+  width: 78%;
+  height: 35%;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 3px solid #22c55e;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1000px rgba(0,0,0,.20);
+  pointer-events: none;
+}
+
+.frame-caption {
+  margin-top: 10px;
+  font-size: 14px;
+  color: #475569;
+}
+
+.range-value {
+  font-weight: bold;
+  color: #2563eb;
+}
+
 .meter-item {
   padding: 14px;
   margin: 12px 0;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
 }
+
 .result-row {
   padding: 12px;
   margin: 8px 0;
   border-radius: 8px;
 }
+
 .pass { background: #d1fae5; color: #065f46; }
 .repeat { background: #fef3c7; color: #92400e; }
 .fail { background: #fee2e2; color: #991b1b; }
+
 #cameraStatus { font-size: 14px; }
 </style>
 </head>
+
 <body>
 <div class="container">
 
@@ -85,7 +136,7 @@ video {
   <input id="executor" type="text" placeholder="Имя исполнителя">
 
   <h3>Эталонный прибор</h3>
-  <p id="referenceStatus">Ожидает сканирования</p>
+  <p id="referenceStatus">Ожидает считывания</p>
   <button id="scanReference">Сканировать эталон</button>
 
   <label for="referenceStart">Начальное показание эталона (м³)</label>
@@ -98,9 +149,32 @@ video {
   <div id="metersList"></div>
   <button id="addMeter" class="secondary">Добавить прибор</button>
 
-  <h3>Камера</h3>
-  <video id="camera" autoplay playsinline muted></video>
+  <h3>Камера и область распознавания</h3>
+
+  <div class="camera-stage">
+    <video id="camera" autoplay playsinline muted></video>
+    <div id="recognitionFrame"></div>
+  </div>
+
   <p id="cameraStatus">Камера не запущена</p>
+
+  <label for="frameWidth">
+    Ширина рамки:
+    <span id="frameWidthValue" class="range-value">78%</span>
+  </label>
+  <input id="frameWidth" type="range" min="20" max="95" value="78">
+
+  <label for="frameHeight">
+    Высота рамки:
+    <span id="frameHeightValue" class="range-value">35%</span>
+  </label>
+  <input id="frameHeight" type="range" min="15" max="80" value="35">
+
+  <p class="frame-caption">
+    Размести весь LCD-дисплей внутри зелёной рамки.
+    В неё должны попасть все семь крупных и три маленьких разряда.
+  </p>
+
   <button id="startCamera">Включить камеру</button>
   <button id="stopCamera" class="secondary">Выключить камеру</button>
 
@@ -117,6 +191,29 @@ video {
 </section>
 
 </div>
+
+<script>
+const frame = document.getElementById("recognitionFrame");
+const widthSlider = document.getElementById("frameWidth");
+const heightSlider = document.getElementById("frameHeight");
+
+function updateFrame() {
+  frame.style.width = widthSlider.value + "%";
+  frame.style.height = heightSlider.value + "%";
+
+  document.getElementById("frameWidthValue").textContent =
+    widthSlider.value + "%";
+
+  document.getElementById("frameHeightValue").textContent =
+    heightSlider.value + "%";
+}
+
+widthSlider.addEventListener("input", updateFrame);
+heightSlider.addEventListener("input", updateFrame);
+
+updateFrame();
+</script>
+
 <script src="app.js"></script>
 </body>
 </html>
