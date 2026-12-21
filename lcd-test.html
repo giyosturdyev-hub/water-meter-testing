@@ -4,342 +4,399 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LCD — обработка изображения</title>
+<title>LCD — распознавание цифр</title>
 <style>
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  padding: 16px;
-  background: #f1f3f5;
-  color: #20252b;
-  font-family: Arial, sans-serif;
-}
-main { max-width: 850px; margin: auto; }
-h1 { font-size: 23px; }
-.panel {
-  background: white;
-  padding: 16px;
-  border-radius: 12px;
-  margin: 14px 0;
-  box-shadow: 0 2px 8px #00000012;
-}
-button {
-  min-height: 44px;
-  padding: 10px 14px;
-  margin: 5px 5px 5px 0;
-  border: 0;
-  border-radius: 8px;
-  background: #1769aa;
-  color: white;
-  font-size: 16px;
-}
-button.secondary { background: #59636e; }
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px;
-  margin: 8px 0;
-}
-video {
-  display: block;
-  width: 100%;
-  background: #111;
-  border-radius: 8px;
-}
-canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-top: 10px;
-  background: #222;
-  border-radius: 6px;
-}
-label { display: block; margin: 14px 0 6px; }
-input[type=range] { width: 100%; }
-.hint { color: #626b75; font-size: 14px; line-height: 1.5; }
-#status { font-weight: bold; margin-top: 10px; }
-.value { font-family: monospace; font-weight: bold; }
+*{box-sizing:border-box}
+body{margin:0;padding:15px;background:#f1f3f5;color:#20252b;font-family:Arial,sans-serif}
+main{max-width:850px;margin:auto}
+h1{font-size:23px}
+.panel{background:white;padding:15px;border-radius:12px;margin:14px 0;box-shadow:0 2px 8px #0001}
+button,select{min-height:44px;padding:10px 13px;border-radius:8px;border:0;font-size:16px;margin:5px 4px 5px 0}
+button{background:#1769aa;color:white}
+.secondary{background:#59636e}
+select{width:100%;border:1px solid #bbb}
+video,canvas{display:block;width:100%;height:auto;background:#222;border-radius:6px;margin-top:9px}
+label{display:block;margin:12px 0 5px}
+input[type=range]{width:100%}
+.hint{font-size:14px;color:#626b75;line-height:1.5}
+#status{font-weight:bold;margin-top:10px}
+#reading{font-size:30px;font-weight:bold;letter-spacing:3px;overflow-wrap:anywhere}
+#digits{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
+.digit{background:#f1f3f5;border-radius:8px;padding:8px;text-align:center}
+.digit canvas{width:100%;background:#fff}
+.digit strong{font-size:23px}
+.good{color:#16803b}
+.warn{color:#b36b00}
 </style>
 </head>
 <body>
 <main>
-<h1>Лаборатория распознавания LCD</h1>
-<p class="hint">Этап 2. Подготовка изображения дисплея.</p>
+<h1>Лаборатория LCD</h1>
+<p class="hint">Экспериментальное распознавание семисегментных цифр.</p>
 
 <section class="panel">
 <strong>1. Камера</strong>
-<select id="cameraSelect">
-  <option value="">Автоматический выбор камеры</option>
+<select id="camera">
+<option value="">Автоматический выбор камеры</option>
 </select>
-<button id="startBtn">Включить камеру</button>
-<button id="stopBtn" class="secondary" disabled>Выключить</button>
+<button id="start">Включить камеру</button>
+<button id="stop" class="secondary" disabled>Выключить</button>
 <div id="status">Камера не запущена.</div>
 <video id="video" autoplay muted playsinline></video>
 </section>
 
 <section class="panel">
-<strong>2. Область дисплея</strong>
-<p class="hint">
-Выдели прямоугольник вокруг всех цифр на изображении камеры.
-</p>
-<canvas id="overlay"></canvas>
-<button id="resetBtn" class="secondary">Сбросить область</button>
-<button id="processBtn" disabled>Обработать изображение</button>
-<div class="hint" id="roiInfo">Область не выбрана.</div>
+<strong>2. Выделение дисплея</strong>
+<p class="hint">Обведи прямоугольником все цифры индикатора, включая три маленьких разряда литров. Не захватывай корпус прибора.</p>
+<canvas id="view"></canvas>
+<button id="reset" class="secondary">Сбросить рамку</button>
 </section>
 
 <section class="panel">
-<strong>3. Обработка изображения</strong>
+<strong>3. Настройки обработки</strong>
+<label>Порог яркости: <b id="thresholdValue">100</b></label>
+<input id="threshold" type="range" min="0" max="255" value="100">
+<label>Минимальная ширина знакоместа: <b id="minWidthValue">5</b> пикс.</label>
+<input id="minWidth" type="range" min="2" max="30" value="5">
+<button id="analyze">Распознать цифры</button>
+<p class="hint">Порог 100 — начальное значение. При изменении освещения его можно корректировать.</p>
+</section>
 
-<label for="threshold">
-Порог яркости: <span class="value" id="thresholdValue">120</span>
-</label>
-<input id="threshold" type="range" min="0" max="255" value="120">
+<section class="panel">
+<strong>4. Обработанное изображение</strong>
+<canvas id="binary"></canvas>
+<div id="imageInfo" class="hint">Ожидание анализа.</div>
+</section>
 
-<label for="mode">Режим изображения</label>
-<select id="mode">
-  <option value="binary">Чёрно-белое</option>
-  <option value="gray">Оттенки серого</option>
-  <option value="contrast">Повышенный контраст</option>
-</select>
-
-<canvas id="result"></canvas>
-<div class="hint" id="imageInfo">Обработанное изображение появится здесь.</div>
+<section class="panel">
+<strong>5. Предполагаемое показание</strong>
+<div id="reading">—</div>
+<div id="resultInfo" class="hint">Пока цифры не распознаны.</div>
+<div id="digits"></div>
 </section>
 </main>
 
 <script>
 (() => {
-const video = document.getElementById('video');
-const overlay = document.getElementById('overlay');
-const ctx = overlay.getContext('2d');
-const result = document.getElementById('result');
-const resultCtx = result.getContext('2d');
+const $ = id => document.getElementById(id);
+const video=$('video');
+const view=$('view');
+const vctx=view.getContext('2d');
+const binary=$('binary');
+const bctx=binary.getContext('2d');
 
-const cameraSelect = document.getElementById('cameraSelect');
-const startBtn = document.getElementById('startBtn');
-const stopBtn = document.getElementById('stopBtn');
-const processBtn = document.getElementById('processBtn');
-const threshold = document.getElementById('threshold');
-const thresholdValue = document.getElementById('thresholdValue');
-const mode = document.getElementById('mode');
-const status = document.getElementById('status');
-const roiInfo = document.getElementById('roiInfo');
-const imageInfo = document.getElementById('imageInfo');
+let stream=null;
+let roi={x:.15,y:.25,w:.70,h:.50};
+let dragging=false,startPoint=null;
+let lastBoxes=[];
 
-let stream = null;
-let roi = {x:.15,y:.25,w:.70,h:.50};
-let dragging = false;
-let startPoint = null;
-let frameCanvas = document.createElement('canvas');
+const patterns={
+'1110111':'0',
+'0010010':'1',
+'1011101':'2',
+'1011011':'3',
+'0111010':'4',
+'1101011':'5',
+'1101111':'6',
+'1010010':'7',
+'1111111':'8',
+'1111011':'9'
+};
 
-function drawOverlay() {
-  const w = overlay.width;
-  const h = overlay.height;
-  if (!w || !h) return;
+// Порядок битов: верх, верх-лево, верх-право,
+// середина, низ-лево, низ-право, низ.
+function drawView(){
+ if(!video.videoWidth)return;
+ view.width=video.videoWidth;
+ view.height=video.videoHeight;
+ vctx.drawImage(video,0,0,view.width,view.height);
 
-  ctx.clearRect(0,0,w,h);
-  ctx.drawImage(video,0,0,w,h);
-
-  const x=roi.x*w, y=roi.y*h;
-  const rw=roi.w*w, rh=roi.h*h;
-
-  ctx.fillStyle='rgba(0,0,0,.35)';
-  ctx.fillRect(0,0,w,h);
-  ctx.clearRect(x,y,rw,rh);
-
-  ctx.strokeStyle='#00ff75';
-  ctx.lineWidth=3;
-  ctx.strokeRect(x,y,rw,rh);
+ const x=roi.x*view.width,y=roi.y*view.height;
+ const w=roi.w*view.width,h=roi.h*view.height;
+ vctx.fillStyle='rgba(0,0,0,.35)';
+ vctx.fillRect(0,0,view.width,view.height);
+ vctx.clearRect(x,y,w,h);
+ vctx.strokeStyle='#00ff75';
+ vctx.lineWidth=4;
+ vctx.strokeRect(x,y,w,h);
 }
 
-function updateROI() {
-  roiInfo.textContent =
-    `X: ${(roi.x*100).toFixed(1)}% | `+
-    `Y: ${(roi.y*100).toFixed(1)}% | `+
-    `Ширина: ${(roi.w*100).toFixed(1)}% | `+
-    `Высота: ${(roi.h*100).toFixed(1)}%`;
+function pos(e){
+ const r=view.getBoundingClientRect();
+ return {
+  x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),
+  y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))
+ };
 }
 
-function resizeOverlay() {
-  if (!video.videoWidth) return;
-  overlay.width=video.videoWidth;
-  overlay.height=video.videoHeight;
-  drawOverlay();
-}
-
-function pointerPosition(event) {
-  const r=overlay.getBoundingClientRect();
-  return {
-    x:Math.max(0,Math.min(1,(event.clientX-r.left)/r.width)),
-    y:Math.max(0,Math.min(1,(event.clientY-r.top)/r.height))
-  };
-}
-
-overlay.addEventListener('pointerdown',event=>{
-  if (!stream) return;
-  dragging=true;
-  startPoint=pointerPosition(event);
-  roi={x:startPoint.x,y:startPoint.y,w:0,h:0};
-  overlay.setPointerCapture(event.pointerId);
+view.addEventListener('pointerdown',e=>{
+ if(!stream)return;
+ dragging=true;
+ startPoint=pos(e);
+ roi={x:startPoint.x,y:startPoint.y,w:0,h:0};
+ view.setPointerCapture(e.pointerId);
 });
-
-overlay.addEventListener('pointermove',event=>{
-  if (!dragging) return;
-  const p=pointerPosition(event);
-  roi={
-    x:Math.min(startPoint.x,p.x),
-    y:Math.min(startPoint.y,p.y),
-    w:Math.abs(p.x-startPoint.x),
-    h:Math.abs(p.y-startPoint.y)
-  };
-  drawOverlay();
-  updateROI();
+view.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ const p=pos(e);
+ roi={
+  x:Math.min(startPoint.x,p.x),
+  y:Math.min(startPoint.y,p.y),
+  w:Math.abs(p.x-startPoint.x),
+  h:Math.abs(p.y-startPoint.y)
+ };
+ drawView();
 });
-
-function finishSelection() {
-  if (!dragging) return;
-  dragging=false;
-  if (roi.w<.02 || roi.h<.02) {
-    roi={x:.15,y:.25,w:.70,h:.50};
-  }
-  drawOverlay();
-  updateROI();
+function finish(){
+ if(!dragging)return;
+ dragging=false;
+ if(roi.w<.02||roi.h<.02)roi={x:.15,y:.25,w:.70,h:.50};
+ drawView();
 }
-overlay.addEventListener('pointerup',finishSelection);
-overlay.addEventListener('pointercancel',finishSelection);
+view.addEventListener('pointerup',finish);
+view.addEventListener('pointercancel',finish);
 
-async function loadCameras() {
-  try {
-    const devices=await navigator.mediaDevices.enumerateDevices();
-    const cameras=devices.filter(d=>d.kind==='videoinput');
-    const selected=cameraSelect.value;
-    cameraSelect.innerHTML='<option value="">Автоматический выбор камеры</option>';
-
-    cameras.forEach((camera,i)=>{
-      const option=document.createElement('option');
-      option.value=camera.deviceId;
-      option.textContent=camera.label||`Камера ${i+1}`;
-      cameraSelect.appendChild(option);
-    });
-    if (selected) cameraSelect.value=selected;
-  } catch(e) {
-    console.warn(e);
-  }
+async function loadCameras(){
+ try{
+  const devices=await navigator.mediaDevices.enumerateDevices();
+  const cams=devices.filter(d=>d.kind==='videoinput');
+  const selected=$('camera').value;
+  $('camera').innerHTML='<option value="">Автоматический выбор камеры</option>';
+  cams.forEach((c,i)=>{
+   const o=document.createElement('option');
+   o.value=c.deviceId;
+   o.textContent=c.label||`Камера ${i+1}`;
+   $('camera').appendChild(o);
+  });
+  if(selected)$('camera').value=selected;
+ }catch(e){console.warn(e)}
 }
 
-async function startCamera() {
-  stopCamera();
-  try {
-    const id=cameraSelect.value;
-    const constraints=id
-      ? {deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}
-      : {facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
-
-    stream=await navigator.mediaDevices.getUserMedia({
-      video:constraints,audio:false
-    });
-    video.srcObject=stream;
-    await video.play();
-
-    startBtn.disabled=true;
-    stopBtn.disabled=false;
-    processBtn.disabled=false;
-
-    status.textContent=`Камера работает: ${video.videoWidth} × ${video.videoHeight}`;
-    resizeOverlay();
-    await loadCameras();
-  } catch(e) {
-    stream=null;
-    status.textContent='Ошибка камеры: '+e.message;
-    console.error(e);
-  }
-}
-
-function stopCamera() {
-  if (stream) stream.getTracks().forEach(t=>t.stop());
+async function startCamera(){
+ stopCamera();
+ try{
+  const id=$('camera').value;
+  const constraints=id
+   ?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}
+   :{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
+  stream=await navigator.mediaDevices.getUserMedia({video:constraints,audio:false});
+  video.srcObject=stream;
+  await video.play();
+  $('start').disabled=true;
+  $('stop').disabled=false;
+  $('status').textContent=`Камера работает: ${video.videoWidth} × ${video.videoHeight}`;
+  drawView();
+  await loadCameras();
+ }catch(e){
   stream=null;
-  video.srcObject=null;
-  startBtn.disabled=false;
-  stopBtn.disabled=true;
-  processBtn.disabled=true;
-  status.textContent='Камера выключена.';
-  ctx.clearRect(0,0,overlay.width,overlay.height);
+  $('status').textContent='Ошибка камеры: '+e.message;
+  console.error(e);
+ }
 }
 
-function processImage() {
-  if (!stream || !video.videoWidth) return;
+function stopCamera(){
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=null;
+ video.srcObject=null;
+ $('start').disabled=false;
+ $('stop').disabled=true;
+ $('status').textContent='Камера выключена.';
+ vctx.clearRect(0,0,view.width,view.height);
+}
 
-  const sw=video.videoWidth;
-  const sh=video.videoHeight;
-  const sx=Math.round(roi.x*sw);
-  const sy=Math.round(roi.y*sh);
-  const cw=Math.max(1,Math.round(roi.w*sw));
-  const ch=Math.max(1,Math.round(roi.h*sh));
-
-  frameCanvas.width=cw;
-  frameCanvas.height=ch;
-  const fctx=frameCanvas.getContext('2d');
-  fctx.drawImage(video,sx,sy,cw,ch,0,0,cw,ch);
-
-  const data=fctx.getImageData(0,0,cw,ch);
-  const pixels=data.data;
-  const limit=Number(threshold.value);
-  const selectedMode=mode.value;
-
-  for(let i=0;i<pixels.length;i+=4) {
-    const gray=Math.round(
-      .299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]
-    );
-
-    let value;
-    if(selectedMode==='binary') {
-      value=gray<limit?0:255;
-    } else if(selectedMode==='gray') {
-      value=gray;
-    } else {
-      value=Math.max(0,Math.min(255,(gray-128)*2+128));
-    }
-
-    pixels[i]=value;
-    pixels[i+1]=value;
-    pixels[i+2]=value;
+function sample(data,w,h,x1,y1,x2,y2){
+ const xa=Math.max(0,Math.floor(x1*w));
+ const xb=Math.min(w,Math.ceil(x2*w));
+ const ya=Math.max(0,Math.floor(y1*h));
+ const yb=Math.min(h,Math.ceil(y2*h));
+ let dark=0,total=0;
+ for(let y=ya;y<yb;y++){
+  for(let x=xa;x<xb;x++){
+   if(data[y*w+x]===1)dark++;
+   total++;
   }
-
-  result.width=cw;
-  result.height=ch;
-  resultCtx.putImageData(data,0,0);
-
-  imageInfo.textContent=
-    `Размер фрагмента: ${cw} × ${ch} пикселей. `+
-    `Режим: ${mode.options[mode.selectedIndex].text}.`;
+ }
+ return total?dark/total:0;
 }
 
-startBtn.addEventListener('click',startCamera);
-stopBtn.addEventListener('click',stopCamera);
-processBtn.addEventListener('click',processImage);
+function classifyDigit(data,w,h,box){
+ const x=box.x,y=box.y,bw=box.w,bh=box.h;
+ const zones=[
+  [.25,.04,.75,.19], // верх
+  [.03,.17,.25,.45], // верхний левый
+  [.75,.17,.97,.45], // верхний правый
+  [.25,.42,.75,.58], // середина
+  [.03,.55,.25,.83], // нижний левый
+  [.75,.55,.97,.83], // нижний правый
+  [.25,.81,.75,.97]  // низ
+ ];
 
-document.getElementById('resetBtn').addEventListener('click',()=>{
-  roi={x:.15,y:.25,w:.70,h:.50};
-  drawOverlay();
-  updateROI();
-});
+ const levels=zones.map(z=>sample(
+  data,w,h,
+  (x+z[0]*bw)/w,(y+z[1]*bh)/h,
+  (x+z[2]*bw)/w,(y+z[3]*bh)/h
+ ));
 
-threshold.addEventListener('input',()=>{
-  thresholdValue.textContent=threshold.value;
-  if(result.width) processImage();
-});
-mode.addEventListener('change',()=>{
-  if(result.width) processImage();
-});
-
-video.addEventListener('loadedmetadata',resizeOverlay);
-window.addEventListener('resize',resizeOverlay);
-
-updateROI();
-if(!navigator.mediaDevices?.getUserMedia) {
-  status.textContent='Браузер не поддерживает доступ к камере.';
+ // Зона считается включённой, если достаточно тёмных пикселей.
+ const bits=levels.map(v=>v>.16?'1':'0').join('');
+ const digit=patterns[bits]||'?';
+ return {bits,digit,levels};
 }
+
+function findBoxes(data,w,h){
+ // Суммируем тёмные пиксели по вертикальным столбцам.
+ const projection=new Array(w).fill(0);
+ for(let x=0;x<w;x++){
+  for(let y=0;y<h;y++){
+   if(data[y*w+x])projection[x]++;
+  }
+ }
+
+ const active=projection.map(v=>v>Math.max(1,h*.012));
+ // Заполняем небольшие промежутки внутри знакоместа.
+ for(let x=1;x<w-1;x++){
+  if(!active[x]&&active[x-1]&&active[x+1])active[x]=true;
+ }
+
+ const minWidth=Number($('minWidth').value);
+ const boxes=[];
+ let start=-1;
+
+ for(let x=0;x<=w;x++){
+  if(x<w&&active[x]){
+   if(start<0)start=x;
+  }else if(start>=0){
+   const end=x;
+   if(end-start>=minWidth){
+    let top=h,bottom=0;
+    for(let xx=start;xx<end;xx++){
+     for(let y=0;y<h;y++){
+      if(data[y*w+xx]){
+       top=Math.min(top,y);
+       bottom=Math.max(bottom,y);
+      }
+     }
+    }
+    if(bottom>top){
+     boxes.push({
+      x:start,y:top,w:end-start,h:bottom-top+1
+     });
+    }
+   }
+   start=-1;
+  }
+ }
+
+ // Отбрасываем очень узкие элементы, например точку.
+ return boxes.filter(b=>b.w>=minWidth&&b.h>h*.12);
+}
+
+function analyze(){
+ if(!stream||!video.videoWidth){
+  $('resultInfo').textContent='Сначала включи камеру.';
+  return;
+ }
+
+ const W=video.videoWidth,H=video.videoHeight;
+ const sx=Math.round(roi.x*W),sy=Math.round(roi.y*H);
+ const cw=Math.max(1,Math.round(roi.w*W));
+ const ch=Math.max(1,Math.round(roi.h*H));
+
+ const temp=document.createElement('canvas');
+ temp.width=cw;temp.height=ch;
+ const tc=temp.getContext('2d');
+ tc.drawImage(video,sx,sy,cw,ch,0,0,cw,ch);
+
+ const img=tc.getImageData(0,0,cw,ch);
+ const rgba=img.data;
+ const mask=new Uint8Array(cw*ch);
+ const limit=Number($('threshold').value);
+
+ for(let i=0,p=0;i<rgba.length;i+=4,p++){
+  const gray=.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2];
+  const dark=gray<limit;
+  mask[p]=dark?1:0;
+  const v=dark?0:255;
+  rgba[i]=v;rgba[i+1]=v;rgba[i+2]=v;
+  rgba[i+3]=255;
+ }
+ tc.putImageData(img,0,0);
+
+ binary.width=cw;binary.height=ch;
+ bctx.putImageData(img,0,0);
+
+ const boxes=findBoxes(mask,cw,ch);
+ lastBoxes=boxes;
+
+ // Рисуем найденные знакоместа поверх бинарного изображения.
+ bctx.strokeStyle='#00a650';
+ bctx.lineWidth=Math.max(2,cw/500);
+ boxes.forEach((b,i)=>{
+  bctx.strokeRect(b.x,b.y,b.w,b.h);
+  bctx.fillStyle='#00a650';
+  bctx.font=`bold ${Math.max(12,cw/35)}px Arial`;
+  bctx.fillText(String(i+1),b.x,b.y-3);
+ });
+
+ const results=boxes.map(b=>classifyDigit(mask,cw,ch,b));
+ const reading=results.map(r=>r.digit).join('');
+
+ $('reading').textContent=reading||'—';
+ $('imageInfo').textContent=
+  `Фрагмент ${cw} × ${ch} пикселей. Найдено элементов: ${boxes.length}.`;
+
+ $('digits').innerHTML='';
+ results.forEach((r,i)=>{
+  const box=document.createElement('div');
+  box.className='digit';
+  const c=document.createElement('canvas');
+  const pad=3;
+  c.width=boxes[i].w+pad*2;
+  c.height=boxes[i].h+pad*2;
+  const cc=c.getContext('2d');
+  cc.fillStyle='white';
+  cc.fillRect(0,0,c.width,c.height);
+  cc.drawImage(temp,boxes[i].x,boxes[i].y,boxes[i].w,boxes[i].h,pad,pad,boxes[i].w,boxes[i].h);
+
+  const title=document.createElement('strong');
+  title.textContent=r.digit;
+  const caption=document.createElement('div');
+  caption.className='hint';
+  caption.textContent=`№${i+1} · ${r.bits}`;
+
+  box.append(c,title,caption);
+  $('digits').appendChild(box);
+ });
+
+ if(!boxes.length){
+  $('resultInfo').textContent='Цифры не найдены. Проверь рамку и порог яркости.';
+ }else{
+  const uncertain=results.filter(r=>r.digit==='?').length;
+  $('resultInfo').textContent=
+   `Найдено знакомест: ${boxes.length}. `+
+   `Неопределённых цифр: ${uncertain}. `+
+   `Это предварительный результат, не показание для записи.`;
+ }
+}
+
+$('start').addEventListener('click',startCamera);
+$('stop').addEventListener('click',stopCamera);
+$('analyze').addEventListener('click',analyze);
+
+$('reset').addEventListener('click',()=>{
+ roi={x:.15,y:.25,w:.70,h:.50};
+ drawView();
+});
+
+$('threshold').addEventListener('input',()=>{
+ $('thresholdValue').textContent=$('threshold').value;
+});
+$('minWidth').addEventListener('input',()=>{
+ $('minWidthValue').textContent=$('minWidth').value;
+});
+
+video.addEventListener('loadedmetadata',drawView);
+window.addEventListener('resize',drawView);
 })();
 </script>
 </body>
