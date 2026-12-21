@@ -4,400 +4,388 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LCD — распознавание цифр</title>
+<title>LCD Test — Water Meter</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;padding:15px;background:#f1f3f5;color:#20252b;font-family:Arial,sans-serif}
-main{max-width:850px;margin:auto}
-h1{font-size:23px}
-.panel{background:white;padding:15px;border-radius:12px;margin:14px 0;box-shadow:0 2px 8px #0001}
-button,select{min-height:44px;padding:10px 13px;border-radius:8px;border:0;font-size:16px;margin:5px 4px 5px 0}
-button{background:#1769aa;color:white}
-.secondary{background:#59636e}
-select{width:100%;border:1px solid #bbb}
-video,canvas{display:block;width:100%;height:auto;background:#222;border-radius:6px;margin-top:9px}
-label{display:block;margin:12px 0 5px}
-input[type=range]{width:100%}
-.hint{font-size:14px;color:#626b75;line-height:1.5}
-#status{font-weight:bold;margin-top:10px}
-#reading{font-size:30px;font-weight:bold;letter-spacing:3px;overflow-wrap:anywhere}
-#digits{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
-.digit{background:#f1f3f5;border-radius:8px;padding:8px;text-align:center}
-.digit canvas{width:100%;background:#fff}
-.digit strong{font-size:23px}
-.good{color:#16803b}
-.warn{color:#b36b00}
+body{
+  margin:0;padding:16px;
+  font-family:Arial,sans-serif;
+  background:#101820;color:#fff
+}
+h2{margin:4px 0 12px}
+.panel{
+  background:#1d2a35;padding:14px;
+  border-radius:12px;margin-bottom:12px
+}
+#cameraBox{
+  position:relative;width:100%;
+  overflow:hidden;background:#000;
+  border-radius:10px;touch-action:none
+}
+video{display:block;width:100%;height:auto}
+canvas{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  touch-action:none
+}
+button{
+  border:0;border-radius:9px;
+  padding:13px 16px;margin:4px;
+  background:#1687d9;color:white;
+  font-size:15px;font-weight:bold
+}
+button.secondary{background:#526575}
+button:disabled{opacity:.4}
+input{width:100%;margin:10px 0}
+#status{color:#ffd166;font-weight:bold}
+#result{
+  font-size:26px;font-weight:bold;
+  letter-spacing:2px;word-break:break-all
+}
+.small{font-size:13px;color:#b8c7d1}
+#digits{
+  display:grid;
+  grid-template-columns:repeat(10,1fr);
+  gap:4px;margin-top:12px
+}
+.digit{
+  background:#293b49;
+  padding:9px 2px;text-align:center;
+  border-radius:6px;font-size:20px
+}
+.digit small{display:block;font-size:10px;color:#9fb1bf}
 </style>
 </head>
 <body>
-<main>
-<h1>Лаборатория LCD</h1>
-<p class="hint">Экспериментальное распознавание семисегментных цифр.</p>
 
-<section class="panel">
-<strong>1. Камера</strong>
-<select id="camera">
-<option value="">Автоматический выбор камеры</option>
-</select>
-<button id="start">Включить камеру</button>
-<button id="stop" class="secondary" disabled>Выключить</button>
-<div id="status">Камера не запущена.</div>
-<video id="video" autoplay muted playsinline></video>
-</section>
+<h2>Тест распознавания LCD</h2>
 
-<section class="panel">
-<strong>2. Выделение дисплея</strong>
-<p class="hint">Обведи прямоугольником все цифры индикатора, включая три маленьких разряда литров. Не захватывай корпус прибора.</p>
-<canvas id="view"></canvas>
-<button id="reset" class="secondary">Сбросить рамку</button>
-</section>
+<div class="panel">
+  <div id="status">Камера не запущена</div>
+  <button id="start">Включить камеру</button>
+  <button id="select" class="secondary" disabled>Выбрать дисплей</button>
+  <button id="recognize" disabled>Распознать</button>
+</div>
 
-<section class="panel">
-<strong>3. Настройки обработки</strong>
-<label>Порог яркости: <b id="thresholdValue">100</b></label>
-<input id="threshold" type="range" min="0" max="255" value="100">
-<label>Минимальная ширина знакоместа: <b id="minWidthValue">5</b> пикс.</label>
-<input id="minWidth" type="range" min="2" max="30" value="5">
-<button id="analyze">Распознать цифры</button>
-<p class="hint">Порог 100 — начальное значение. При изменении освещения его можно корректировать.</p>
-</section>
+<div id="cameraBox">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="overlay"></canvas>
+</div>
 
-<section class="panel">
-<strong>4. Обработанное изображение</strong>
-<canvas id="binary"></canvas>
-<div id="imageInfo" class="hint">Ожидание анализа.</div>
-</section>
+<div class="panel">
+  <b>Порог яркости: <span id="thresholdValue">100</span></b>
+  <input id="threshold" type="range" min="30" max="220" value="100">
+  <div class="small">
+    Выдели область дисплея пальцем: нажми и протяни по экрану.
+    Внутри области должны находиться все цифры и десятичная точка.
+  </div>
+</div>
 
-<section class="panel">
-<strong>5. Предполагаемое показание</strong>
-<div id="reading">—</div>
-<div id="resultInfo" class="hint">Пока цифры не распознаны.</div>
-<div id="digits"></div>
-</section>
-</main>
+<div class="panel">
+  <b>Результат распознавания</b>
+  <div id="result">—</div>
+  <div id="details" class="small">Ожидание распознавания</div>
+  <div id="digits"></div>
+</div>
+
+<div class="panel">
+  <b>Бинарное изображение выбранной области</b>
+  <canvas id="processed" style="position:static;width:100%;height:auto;background:#000"></canvas>
+</div>
 
 <script>
-(() => {
-const $ = id => document.getElementById(id);
-const video=$('video');
-const view=$('view');
-const vctx=view.getContext('2d');
-const binary=$('binary');
-const bctx=binary.getContext('2d');
+const video=document.getElementById('video');
+const overlay=document.getElementById('overlay');
+const ctx=overlay.getContext('2d');
+const processed=document.getElementById('processed');
+const pctx=processed.getContext('2d');
+
+const statusEl=document.getElementById('status');
+const resultEl=document.getElementById('result');
+const detailsEl=document.getElementById('details');
+const digitsEl=document.getElementById('digits');
 
 let stream=null;
-let roi={x:.15,y:.25,w:.70,h:.50};
-let dragging=false,startPoint=null;
-let lastBoxes=[];
+let roi=null;
+let selecting=false;
+let startPoint=null;
+let threshold=100;
 
-const patterns={
-'1110111':'0',
-'0010010':'1',
-'1011101':'2',
-'1011011':'3',
-'0111010':'4',
-'1101011':'5',
-'1101111':'6',
-'1010010':'7',
-'1111111':'8',
-'1111011':'9'
+function status(t){statusEl.textContent=t}
+
+function fitCanvas(){
+  const w=video.videoWidth;
+  const h=video.videoHeight;
+  if(!w||!h)return;
+  overlay.width=w;
+  overlay.height=h;
+  drawOverlay();
+}
+
+function drawOverlay(){
+  ctx.clearRect(0,0,overlay.width,overlay.height);
+  if(!roi)return;
+  ctx.strokeStyle='#00ff88';
+  ctx.lineWidth=Math.max(3,overlay.width/300);
+  ctx.strokeRect(roi.x,roi.y,roi.w,roi.h);
+  ctx.fillStyle='#00ff88';
+  ctx.font='bold 24px Arial';
+  ctx.fillText('LCD',roi.x,Math.max(25,roi.y-8));
+}
+
+document.getElementById('start').onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{
+        facingMode:{ideal:'environment'},
+        width:{ideal:1920},
+        height:{ideal:1080}
+      }
+    });
+    video.srcObject=stream;
+    await video.play();
+    fitCanvas();
+    document.getElementById('select').disabled=false;
+    document.getElementById('recognize').disabled=false;
+    status('Камера включена');
+  }catch(e){
+    status('Ошибка камеры: '+e.message);
+  }
 };
 
-// Порядок битов: верх, верх-лево, верх-право,
-// середина, низ-лево, низ-право, низ.
-function drawView(){
- if(!video.videoWidth)return;
- view.width=video.videoWidth;
- view.height=video.videoHeight;
- vctx.drawImage(video,0,0,view.width,view.height);
+video.addEventListener('loadedmetadata',fitCanvas);
 
- const x=roi.x*view.width,y=roi.y*view.height;
- const w=roi.w*view.width,h=roi.h*view.height;
- vctx.fillStyle='rgba(0,0,0,.35)';
- vctx.fillRect(0,0,view.width,view.height);
- vctx.clearRect(x,y,w,h);
- vctx.strokeStyle='#00ff75';
- vctx.lineWidth=4;
- vctx.strokeRect(x,y,w,h);
+document.getElementById('select').onclick=()=>{
+  roi=null;
+  selecting=true;
+  status('Протяни пальцем по области LCD');
+  drawOverlay();
+};
+
+function getPoint(e){
+  const r=overlay.getBoundingClientRect();
+  return {
+    x:(e.clientX-r.left)*overlay.width/r.width,
+    y:(e.clientY-r.top)*overlay.height/r.height
+  };
 }
 
-function pos(e){
- const r=view.getBoundingClientRect();
- return {
-  x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),
-  y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))
- };
-}
-
-view.addEventListener('pointerdown',e=>{
- if(!stream)return;
- dragging=true;
- startPoint=pos(e);
- roi={x:startPoint.x,y:startPoint.y,w:0,h:0};
- view.setPointerCapture(e.pointerId);
+overlay.addEventListener('pointerdown',e=>{
+  if(!selecting)return;
+  e.preventDefault();
+  overlay.setPointerCapture(e.pointerId);
+  startPoint=getPoint(e);
 });
-view.addEventListener('pointermove',e=>{
- if(!dragging)return;
- const p=pos(e);
- roi={
-  x:Math.min(startPoint.x,p.x),
-  y:Math.min(startPoint.y,p.y),
-  w:Math.abs(p.x-startPoint.x),
-  h:Math.abs(p.y-startPoint.y)
- };
- drawView();
+
+overlay.addEventListener('pointermove',e=>{
+  if(!selecting||!startPoint)return;
+  const p=getPoint(e);
+  roi={
+    x:Math.min(startPoint.x,p.x),
+    y:Math.min(startPoint.y,p.y),
+    w:Math.abs(p.x-startPoint.x),
+    h:Math.abs(p.y-startPoint.y)
+  };
+  drawOverlay();
 });
-function finish(){
- if(!dragging)return;
- dragging=false;
- if(roi.w<.02||roi.h<.02)roi={x:.15,y:.25,w:.70,h:.50};
- drawView();
-}
-view.addEventListener('pointerup',finish);
-view.addEventListener('pointercancel',finish);
 
-async function loadCameras(){
- try{
-  const devices=await navigator.mediaDevices.enumerateDevices();
-  const cams=devices.filter(d=>d.kind==='videoinput');
-  const selected=$('camera').value;
-  $('camera').innerHTML='<option value="">Автоматический выбор камеры</option>';
-  cams.forEach((c,i)=>{
-   const o=document.createElement('option');
-   o.value=c.deviceId;
-   o.textContent=c.label||`Камера ${i+1}`;
-   $('camera').appendChild(o);
-  });
-  if(selected)$('camera').value=selected;
- }catch(e){console.warn(e)}
-}
-
-async function startCamera(){
- stopCamera();
- try{
-  const id=$('camera').value;
-  const constraints=id
-   ?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}
-   :{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
-  stream=await navigator.mediaDevices.getUserMedia({video:constraints,audio:false});
-  video.srcObject=stream;
-  await video.play();
-  $('start').disabled=true;
-  $('stop').disabled=false;
-  $('status').textContent=`Камера работает: ${video.videoWidth} × ${video.videoHeight}`;
-  drawView();
-  await loadCameras();
- }catch(e){
-  stream=null;
-  $('status').textContent='Ошибка камеры: '+e.message;
-  console.error(e);
- }
-}
-
-function stopCamera(){
- if(stream)stream.getTracks().forEach(t=>t.stop());
- stream=null;
- video.srcObject=null;
- $('start').disabled=false;
- $('stop').disabled=true;
- $('status').textContent='Камера выключена.';
- vctx.clearRect(0,0,view.width,view.height);
-}
-
-function sample(data,w,h,x1,y1,x2,y2){
- const xa=Math.max(0,Math.floor(x1*w));
- const xb=Math.min(w,Math.ceil(x2*w));
- const ya=Math.max(0,Math.floor(y1*h));
- const yb=Math.min(h,Math.ceil(y2*h));
- let dark=0,total=0;
- for(let y=ya;y<yb;y++){
-  for(let x=xa;x<xb;x++){
-   if(data[y*w+x]===1)dark++;
-   total++;
+overlay.addEventListener('pointerup',()=>{
+  if(!selecting||!roi)return;
+  selecting=false;
+  startPoint=null;
+  if(roi.w<30||roi.h<20){
+    roi=null;
+    status('Область слишком маленькая. Выдели заново.');
+  }else{
+    status('Область LCD выбрана');
+    drawOverlay();
   }
- }
- return total?dark/total:0;
-}
+});
 
-function classifyDigit(data,w,h,box){
- const x=box.x,y=box.y,bw=box.w,bh=box.h;
- const zones=[
-  [.25,.04,.75,.19], // верх
-  [.03,.17,.25,.45], // верхний левый
-  [.75,.17,.97,.45], // верхний правый
-  [.25,.42,.75,.58], // середина
-  [.03,.55,.25,.83], // нижний левый
-  [.75,.55,.97,.83], // нижний правый
-  [.25,.81,.75,.97]  // низ
- ];
+document.getElementById('threshold').oninput=e=>{
+  threshold=Number(e.target.value);
+  document.getElementById('thresholdValue').textContent=threshold;
+};
 
- const levels=zones.map(z=>sample(
-  data,w,h,
-  (x+z[0]*bw)/w,(y+z[1]*bh)/h,
-  (x+z[2]*bw)/w,(y+z[3]*bh)/h
- ));
+function makeBinary(){
+  if(!roi)return null;
 
- // Зона считается включённой, если достаточно тёмных пикселей.
- const bits=levels.map(v=>v>.16?'1':'0').join('');
- const digit=patterns[bits]||'?';
- return {bits,digit,levels};
-}
+  const frame=document.createElement('canvas');
+  frame.width=video.videoWidth;
+  frame.height=video.videoHeight;
+  const fctx=frame.getContext('2d');
+  fctx.drawImage(video,0,0);
 
-function findBoxes(data,w,h){
- // Суммируем тёмные пиксели по вертикальным столбцам.
- const projection=new Array(w).fill(0);
- for(let x=0;x<w;x++){
-  for(let y=0;y<h;y++){
-   if(data[y*w+x])projection[x]++;
+  const x=Math.round(roi.x);
+  const y=Math.round(roi.y);
+  const w=Math.round(roi.w);
+  const h=Math.round(roi.h);
+
+  const data=fctx.getImageData(x,y,w,h);
+  const out=pctx.createImageData(w,h);
+
+  for(let i=0;i<data.data.length;i+=4){
+    const gray=
+      data.data[i]*0.299+
+      data.data[i+1]*0.587+
+      data.data[i+2]*0.114;
+
+    const value=gray<threshold?0:255;
+    out.data[i]=value;
+    out.data[i+1]=value;
+    out.data[i+2]=value;
+    out.data[i+3]=255;
   }
- }
 
- const active=projection.map(v=>v>Math.max(1,h*.012));
- // Заполняем небольшие промежутки внутри знакоместа.
- for(let x=1;x<w-1;x++){
-  if(!active[x]&&active[x-1]&&active[x+1])active[x]=true;
- }
+  processed.width=w;
+  processed.height=h;
+  pctx.putImageData(out,0,0);
+  return {w,h,data:out.data};
+}
 
- const minWidth=Number($('minWidth').value);
- const boxes=[];
- let start=-1;
+/*
+  Анализ семи сегментов внутри одного знакоместа.
+  Порядок: верх, левый верх, правый верх,
+  середина, левый низ, правый низ, низ.
+*/
+const patterns={
+  0:[1,1,1,0,1,1,1],
+  1:[0,0,1,0,0,1,0],
+  2:[1,0,1,1,1,0,1],
+  3:[1,0,1,1,0,1,1],
+  4:[0,1,1,1,0,1,0],
+  5:[1,1,0,1,0,1,1],
+  6:[1,1,0,1,1,1,1],
+  7:[1,0,1,0,0,1,0],
+  8:[1,1,1,1,1,1,1],
+  9:[1,1,1,1,0,1,1]
+};
 
- for(let x=0;x<=w;x++){
-  if(x<w&&active[x]){
-   if(start<0)start=x;
-  }else if(start>=0){
-   const end=x;
-   if(end-start>=minWidth){
-    let top=h,bottom=0;
-    for(let xx=start;xx<end;xx++){
-     for(let y=0;y<h;y++){
-      if(data[y*w+xx]){
-       top=Math.min(top,y);
-       bottom=Math.max(bottom,y);
+function sampleSegment(data,w,h,x1,y1,x2,y2){
+  let on=0,total=0;
+  const left=Math.max(0,Math.floor(x1*w));
+  const right=Math.min(w,Math.ceil(x2*w));
+  const top=Math.max(0,Math.floor(y1*h));
+  const bottom=Math.min(h,Math.ceil(y2*h));
+
+  for(let y=top;y<bottom;y++){
+    for(let x=left;x<right;x++){
+      const i=(y*w+x)*4;
+      if(data[i]===0)on++;
+      total++;
+    }
+  }
+  return total?on/total:0;
+}
+
+function readCell(data,w,h){
+  const zones=[
+    [.25,.06,.75,.20],
+    [.08,.16,.25,.45],
+    [.75,.16,.92,.45],
+    [.25,.43,.75,.57],
+    [.08,.55,.25,.84],
+    [.75,.55,.92,.84],
+    [.25,.80,.75,.94]
+  ];
+
+  const values=zones.map(z=>
+    sampleSegment(data,w,h,...z)
+  );
+
+  const bits=values.map(v=>v>.35?1:0);
+
+  let best='?';
+  let bestScore=Infinity;
+
+  for(const [digit,pattern] of Object.entries(patterns)){
+    let score=0;
+    for(let i=0;i<7;i++){
+      score+=Math.abs(values[i]-pattern[i]);
+    }
+    if(score<bestScore){
+      bestScore=score;
+      best=digit;
+    }
+  }
+
+  if(bestScore>2.8)best='?';
+
+  return {digit:best,values,bits,score:bestScore};
+}
+
+document.getElementById('recognize').onclick=()=>{
+  if(!roi){
+    status('Сначала выдели область LCD');
+    return;
+  }
+
+  const binary=makeBinary();
+  if(!binary)return;
+
+  /*
+    Начальная тестовая модель:
+    область делится на 10 равных частей.
+    Первые 7 — большие разряды,
+    последние 3 — малые.
+    Это проверка сегментного распознавания,
+    а не окончательная калибровка дисплея.
+  */
+
+  const {w,h,data}=binary;
+  const results=[];
+
+  for(let i=0;i<10;i++){
+    const x1=Math.floor(i*w/10);
+    const x2=Math.floor((i+1)*w/10);
+    const cellW=x2-x1;
+
+    const cellData=new Uint8ClampedArray(cellW*h*4);
+
+    for(let y=0;y<h;y++){
+      for(let x=0;x<cellW;x++){
+        const src=(y*w+x+x1)*4;
+        const dst=(y*cellW+x)*4;
+        cellData[dst]=data[src];
+        cellData[dst+1]=data[src+1];
+        cellData[dst+2]=data[src+2];
+        cellData[dst+3]=255;
       }
-     }
     }
-    if(bottom>top){
-     boxes.push({
-      x:start,y:top,w:end-start,h:bottom-top+1
-     });
-    }
-   }
-   start=-1;
+
+    const r=readCell(cellData,cellW,h);
+    results.push(r);
   }
- }
 
- // Отбрасываем очень узкие элементы, например точку.
- return boxes.filter(b=>b.w>=minWidth&&b.h>h*.12);
-}
+  digitsEl.innerHTML='';
+  results.forEach((r,i)=>{
+    const el=document.createElement('div');
+    el.className='digit';
+    el.innerHTML=
+      '<small>'+(i<7?'м³':'л')+'</small>'+
+      r.digit;
+    digitsEl.appendChild(el);
+  });
 
-function analyze(){
- if(!stream||!video.videoWidth){
-  $('resultInfo').textContent='Сначала включи камеру.';
-  return;
- }
+  const big=results.slice(0,7).map(r=>r.digit).join('');
+  const small=results.slice(7).map(r=>r.digit).join('');
 
- const W=video.videoWidth,H=video.videoHeight;
- const sx=Math.round(roi.x*W),sy=Math.round(roi.y*H);
- const cw=Math.max(1,Math.round(roi.w*W));
- const ch=Math.max(1,Math.round(roi.h*H));
+  resultEl.textContent=big+'.'+small;
 
- const temp=document.createElement('canvas');
- temp.width=cw;temp.height=ch;
- const tc=temp.getContext('2d');
- tc.drawImage(video,sx,sy,cw,ch,0,0,cw,ch);
+  const unknown=results.filter(r=>r.digit==='?').length;
+  detailsEl.textContent=
+    'Проанализировано разрядов: 10. '+
+    'Неопределённых: '+unknown+
+    '. Порог: '+threshold+
+    '.';
 
- const img=tc.getImageData(0,0,cw,ch);
- const rgba=img.data;
- const mask=new Uint8Array(cw*ch);
- const limit=Number($('threshold').value);
-
- for(let i=0,p=0;i<rgba.length;i+=4,p++){
-  const gray=.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2];
-  const dark=gray<limit;
-  mask[p]=dark?1:0;
-  const v=dark?0:255;
-  rgba[i]=v;rgba[i+1]=v;rgba[i+2]=v;
-  rgba[i+3]=255;
- }
- tc.putImageData(img,0,0);
-
- binary.width=cw;binary.height=ch;
- bctx.putImageData(img,0,0);
-
- const boxes=findBoxes(mask,cw,ch);
- lastBoxes=boxes;
-
- // Рисуем найденные знакоместа поверх бинарного изображения.
- bctx.strokeStyle='#00a650';
- bctx.lineWidth=Math.max(2,cw/500);
- boxes.forEach((b,i)=>{
-  bctx.strokeRect(b.x,b.y,b.w,b.h);
-  bctx.fillStyle='#00a650';
-  bctx.font=`bold ${Math.max(12,cw/35)}px Arial`;
-  bctx.fillText(String(i+1),b.x,b.y-3);
- });
-
- const results=boxes.map(b=>classifyDigit(mask,cw,ch,b));
- const reading=results.map(r=>r.digit).join('');
-
- $('reading').textContent=reading||'—';
- $('imageInfo').textContent=
-  `Фрагмент ${cw} × ${ch} пикселей. Найдено элементов: ${boxes.length}.`;
-
- $('digits').innerHTML='';
- results.forEach((r,i)=>{
-  const box=document.createElement('div');
-  box.className='digit';
-  const c=document.createElement('canvas');
-  const pad=3;
-  c.width=boxes[i].w+pad*2;
-  c.height=boxes[i].h+pad*2;
-  const cc=c.getContext('2d');
-  cc.fillStyle='white';
-  cc.fillRect(0,0,c.width,c.height);
-  cc.drawImage(temp,boxes[i].x,boxes[i].y,boxes[i].w,boxes[i].h,pad,pad,boxes[i].w,boxes[i].h);
-
-  const title=document.createElement('strong');
-  title.textContent=r.digit;
-  const caption=document.createElement('div');
-  caption.className='hint';
-  caption.textContent=`№${i+1} · ${r.bits}`;
-
-  box.append(c,title,caption);
-  $('digits').appendChild(box);
- });
-
- if(!boxes.length){
-  $('resultInfo').textContent='Цифры не найдены. Проверь рамку и порог яркости.';
- }else{
-  const uncertain=results.filter(r=>r.digit==='?').length;
-  $('resultInfo').textContent=
-   `Найдено знакомест: ${boxes.length}. `+
-   `Неопределённых цифр: ${uncertain}. `+
-   `Это предварительный результат, не показание для записи.`;
- }
-}
-
-$('start').addEventListener('click',startCamera);
-$('stop').addEventListener('click',stopCamera);
-$('analyze').addEventListener('click',analyze);
-
-$('reset').addEventListener('click',()=>{
- roi={x:.15,y:.25,w:.70,h:.50};
- drawView();
-});
-
-$('threshold').addEventListener('input',()=>{
- $('thresholdValue').textContent=$('threshold').value;
-});
-$('minWidth').addEventListener('input',()=>{
- $('minWidthValue').textContent=$('minWidth').value;
-});
-
-video.addEventListener('loadedmetadata',drawView);
-window.addEventListener('resize',drawView);
-})();
+  status(
+    unknown===0
+    ?'Все разряды получили результат. Требуется проверка точности.'
+    :'Есть неопределённые разряды. Нужно настроить геометрию.'
+  );
+};
 </script>
 </body>
 </html>
